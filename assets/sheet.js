@@ -109,7 +109,7 @@ window.CallSheet = (() => {
       ${S.locations.length ? `<h2>Locations <small>Tap for maps</small></h2><div class="card">${S.locations.map((l, i) => `<button type="button" class="row" data-loc="${i}"><div class="main"><b>${esc(l.name)}</b><small>${esc(l.address || "Address to follow")}</small></div>${l.status ? `<span class="pill ${cls[l.status] || "tbc"}">${esc(l.status)}</span>` : ""}<span class="chev" aria-hidden="true">›</span></button>`).join("")}</div>` : ""}
       ${(S.shots?.items?.length || safeUrl(S.shots?.url)) ? `<h2>Shots today <small>${S.shots.items?.length ? S.shots.items.length + " shots" : ""}</small></h2>
         ${groupShots(S.shots.items || []).map(([ch, list]) => `<div class="card shots">${ch ? `<div class="chap">${esc(ch)}</div>` : ""}${list.map(i => `<div class="row"><span class="num${i.done ? " done" : ""}">${i.done ? "✓" : esc(i.n)}</span><div class="main"><b>${esc(i.product || i.action || "Shot " + i.n)}</b>${i.product && i.action ? `<small>${esc(i.action)}</small>` : ""}${(i.framing || i.type) ? `<small class="tags">${esc([i.framing, i.type].filter(Boolean).join(" · "))}</small>` : ""}</div></div>`).join("")}</div>`).join("")}
-        ${safeUrl(S.shots.url) ? `<a class="btn full" href="${esc(safeUrl(S.shots.url))}" target="_blank" rel="noopener">Open full shotlist</a>` : ""}` : ""}
+        ${safeUrl(S.shots.openUrl || S.shots.url) ? `<a class="btn full" data-sheet href="${esc(safeUrl(S.shots.openUrl || S.shots.url))}" target="_blank" rel="noopener">Open full shotlist</a>` : ""}` : ""}
       ${S.crew.length ? `<h2>Crew &amp; talent <small>Tap to call</small></h2><div class="card">${S.crew.map((p, i) => `<button type="button" class="row" data-p="${i}" ${p.phone ? "" : "disabled"}><span class="av" aria-hidden="true">${esc(initials(p.name))}</span><div class="main"><b>${esc(p.name)}</b><small>${esc(p.role || "")}${p.phone ? " · " + esc(p.phone) : ""}</small></div><div class="ct">${esc(p.call || S.call || "")}</div></button>`).join("")}</div>` : ""}
       ${S.notes ? `<h2>Notes</h2><div class="note">${esc(S.notes)}</div>` : ""}
       <h2>Safety</h2><div class="card safe">
@@ -154,3 +154,21 @@ window.CallSheet = (() => {
   }
   return {render, esc, intl, digits};
 })();
+
+/* Open Google Sheets links in the Sheets app first, browser as fallback. */
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest("a[data-sheet]");
+  if (!a) return;
+  const url = a.href, ua = navigator.userAgent;
+  if (!/^https:\/\/docs\.google\.com\/spreadsheets\//.test(url)) return;
+  const rest = url.replace(/^https:\/\//, "");
+  if (/Android/i.test(ua)) {
+    e.preventDefault();
+    location.href = `intent://${rest}#Intent;scheme=https;package=com.google.android.apps.docs.editors.sheets;S.browser_fallback_url=${encodeURIComponent(url)};end`;
+  } else if (/iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) {
+    e.preventDefault();
+    const t = setTimeout(() => { if (!document.hidden) location.href = url; }, 1400);
+    document.addEventListener("visibilitychange", () => document.hidden && clearTimeout(t), {once: true});
+    location.href = "googlesheets://" + rest;
+  }
+}, true);
