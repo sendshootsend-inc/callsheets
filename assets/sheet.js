@@ -53,14 +53,17 @@ window.CallSheet = (() => {
     box.querySelector("a,button").focus();
   }
   function closeSheet() { veil.classList.remove("on"); veil.setAttribute("aria-hidden", "true"); lastFocus?.focus(); }
-  const mapActs = (addr, name, link) => [
-    {label: "Google Maps", hint: "Directions", href: "https://www.google.com/maps/dir/?api=1&destination=" + enc(addr)},
-    {label: "Apple Maps", hint: "Directions", href: "https://maps.apple.com/?daddr=" + enc(addr)},
-    {label: "Waze", hint: "Drive", href: "https://waze.com/ul?q=" + enc(addr) + "&navigate=yes"},
+  const hasLL = o => o && o.lat !== "" && o.lat != null && isFinite(+o.lat) && isFinite(+o.lon);
+  const mapActs = (addr, name, link, o) => {
+    const ll = hasLL(o) ? `${+o.lat},${+o.lon}` : "";
+    return [
+    {label: "Google Maps", hint: "Directions", href: "https://www.google.com/maps/dir/?api=1&destination=" + enc(ll || addr)},
+    {label: "Apple Maps", hint: "Directions", href: "https://maps.apple.com/?daddr=" + enc(ll || addr) + (ll ? "&q=" + enc(name || addr) : "")},
+    {label: "Waze", hint: "Drive", href: ll ? "https://waze.com/ul?ll=" + enc(ll) + "&navigate=yes" : "https://waze.com/ul?q=" + enc(addr) + "&navigate=yes"},
     safeUrl(link) ? {label: "Location website", hint: "Open", href: safeUrl(link)}
                   : {label: "Look it up", hint: "Google search", href: "https://www.google.com/search?q=" + enc(name + " " + addr)},
-    {label: "Copy address", hint: "", copy: addr}
-  ];
+    {label: "Copy address", hint: "", copy: ll && /^Pin /.test(addr) ? ll : addr}
+  ];};
   const personActs = phone => [
     {label: "Call", hint: phone, href: "tel:" + digits(phone)},
     {label: "WhatsApp", hint: "Message", href: "https://wa.me/" + intl(phone)},
@@ -117,11 +120,11 @@ window.CallSheet = (() => {
 
     root.onclick = e => {
       const a = e.target.closest("[data-act],[data-loc],[data-p]"); if (!a || a.disabled) return;
-      if (a.dataset.act === "meet") openSheet(S.meeting.name || "Meeting point", S.meeting.address, mapActs(S.meeting.address, S.meeting.name || "", ""));
+      if (a.dataset.act === "meet") openSheet(S.meeting.name || "Meeting point", S.meeting.address, mapActs(S.meeting.address, S.meeting.name || "", "", S.meeting));
       else if (a.dataset.act === "hosp") openSheet("Nearest A&E", S.hospital, mapActs(S.hospital, "A&E", ""));
       else if (a.dataset.loc != null) {
         const l = S.locations[+a.dataset.loc];
-        openSheet(l.name, l.address || "Exact spot confirmed on the day", l.address ? mapActs(l.address, l.name, l.link) : [{label: "Look it up", hint: "Google search", href: "https://www.google.com/search?q=" + enc(l.name)}]);
+        openSheet(l.name, l.address || "Exact spot confirmed on the day", (l.address || hasLL(l)) ? mapActs(l.address, l.name, l.link, l) : [{label: "Look it up", hint: "Google search", href: "https://www.google.com/search?q=" + enc(l.name)}]);
       } else if (a.dataset.p != null) {
         const p = S.crew[+a.dataset.p];
         openSheet(p.name, (p.role ? p.role + " · " : "") + p.phone, personActs(p.phone));

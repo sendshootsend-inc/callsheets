@@ -61,6 +61,11 @@ textarea{min-height:90px;resize:vertical}
 .confirm{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .link{word-break:break-all;font-weight:700;color:var(--ink)}
 .found{font-size:13px;color:var(--sage)}
+label{position:relative}
+.sug{position:absolute;left:0;right:0;top:100%;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:12px;margin-top:4px;overflow:hidden;box-shadow:0 12px 30px #0008}
+.sug button{display:block;width:100%;text-align:left;padding:10px 12px;background:none;border:0;border-bottom:1px solid var(--line);min-height:44px;color:var(--ink);font-size:15px;font-weight:600}
+.sug button:last-child{border-bottom:0}
+.sug small{display:block;color:var(--mut);font-weight:500;font-size:13px}
 @media (max-width:420px){.grid{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
@@ -145,20 +150,47 @@ async function addContact(c) {
 
 /* ---------- Shotlist import ---------- */
 async function readShotlist(url) {
-  const sid = (url.match(/\/d\/([\w-]{20,})/) || [])[1]; if (!sid) throw new Error("Paste the Google Sheets link of the shotlist");
+  const sid = (url.match(/\/d\/([\w-]{20,})/) || [])[1];
+  if (!sid) throw new Error("That doesn't look like a Google Sheets link. Copy it from the browser address bar.");
   const gid = (url.match(/[#&?]gid=(\d+)/) || [])[1];
   const t = await freshToken();
-  const meta = await (await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}?fields=sheets.properties(title,sheetId)`, {headers: {Authorization: "Bearer " + t}})).json();
-  if (!meta.sheets) throw new Error("Can't open that sheet. Is it a Google Sheet (not an uploaded .xlsx)?");
-  const tab = (gid && meta.sheets.find(x => String(x.properties.sheetId) === gid)) || meta.sheets[0];
-  const rows = await sheetGet(`'${tab.properties.title.replace(/'/g, "''")}'!A1:Z400`, sid);
-  const head = (rows[0] || []).map(h => String(h).toLowerCase());
-  const col = (...keys) => head.findIndex(h => keys.some(k => h.includes(k)));
-  const c = {n: col("#", "shot", "no"), chap: col("chapter", "location", "scene", "set"), prod: col("product", "look", "style"), act: col("theme", "action", "description", "shot desc"), frame: col("framing", "frame"), type: col("deliverable", "type", "format"), day: col("day"), done: col("done")};
+  const mr = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}?fields=sheets.properties(title,sheetId)`, {headers: {Authorization: "Bearer " + t}});
+  const meta = await mr.json();
+  if (!mr.ok) {
+    const m = meta.error?.message || "";
+    if (/not supported for this document/i.test(m)) throw new Error("That file is an uploaded Excel file. In Sheets use File > Save as Google Sheets, then paste the new link.");
+    if (/has not been used|disabled/i.test(m)) throw new Error("Google Sheets API is switched off for the app. Enable it in Google Cloud for sss-callsheets.");
+    if (mr.status === 404) throw new Error("Sheet not found. Check the link.");
+    if (mr.status === 403) throw new Error("No access to that sheet with this Google account.");
+    throw new Error("Sheets said: " + (m || mr.status));
+  }
+  const tabs = meta.sheets.map(x => x.properties);
+  const tab = (gid && tabs.find(x => String(x.sheetId) === gid)) || tabs.find(x => /^\W*shot ?list\W*$/i.test(x.title)) || tabs.find(x => /shot/i.test(x.title) && !/add/i.test(x.title)) || tabs[0];
+  const rows = await sheetGet(`'${tab.title.replace(/'/g, "''")}'!A1:Z500`, sid);
+  const hi = Math.max(0, rows.slice(0, 12).findIndex(r => r.filter(v => String(v).trim()).length >= 3 && r.some(v => /^(#|no\.?|shot|deliverable|action|product|framing)/i.test(String(v).trim()))));
+  const head = (rows[hi] || []).map(h => String(h).trim().toLowerCase());
+  const col = (...keys) => { let i = head.findIndex(h => keys.includes(h)); if (i < 0) i = head.findIndex(h => keys.some(k => h.includes(k))); return i; };
+  const c = {n: col("#", "no", "no.", "number", "shot no"), chap: col("location", "chapter", "scene", "set"), prod: col("product", "look", "style"), act: col("action / theme", "theme / action", "action", "theme", "description"), frame: col("framing", "frame"), type: col("deliverable", "type", "format"), day: col("slot", "day", "when"), done: col("done", "shot", "tick")};
   const g = (r, i) => i >= 0 ? String(r[i] ?? "").trim() : "";
-  const items = rows.slice(1).filter(r => r.some(v => String(v).trim())).map((r, i) => ({n: g(r, c.n) || String(i + 1), chapter: g(r, c.chap), product: g(r, c.prod), action: g(r, c.act), framing: g(r, c.frame), type: g(r, c.type), day: g(r, c.day), done: /[☑✓✔xX]|true|yes/i.test(g(r, c.done))}));
-  return {tab: tab.properties.title, items};
+  const items = rows.slice(hi + 1).filter(r => (g(r, c.n) || g(r, c.prod) || g(r, c.act))).map((r, i) => ({n: g(r, c.n) || String(i + 1), chapter: g(r, c.chap), product: g(r, c.prod), action: g(r, c.act), framing: g(r, c.frame), type: g(r, c.type), slot: g(r, c.day), done: /^(true|yes|x|✓|✔|☑)$/i.test(g(r, c.done))}));
+  if (!items.length) throw new Error(`Found the "${tab.title}" tab but no shots in it.`);
+  return {tab: tab.title, items, bySlot: c.day >= 0 && items.some(i => i.slot)};
 }
+
+/* ---------- Place search (OpenStreetMap / Photon, free) ---------- */
+async function placeSearch(q, near, tag) {
+  let u = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lang=en`;
+  if (near) u += `&lat=${near.lat}&lon=${near.lon}`;
+  if (tag) u += `&osm_tag=${tag}`;
+  const j = await (await fetch(u)).json();
+  return (j.features || []).map(f => {
+    const p = f.properties, street = [p.street, p.housenumber].filter(Boolean).join(" ");
+    const name = p.name || street || p.city || "";
+    const parts = [name, street !== name ? street : "", p.district, p.city !== name ? p.city : "", p.postcode, p.country].filter(Boolean);
+    return {name, label: [...new Set(parts)].join(", "), lat: +f.geometry.coordinates[1].toFixed(5), lon: +f.geometry.coordinates[0].toFixed(5), kind: (p.osm_value || "").replace(/_/g, " "), town: p.city || p.district || p.county || ""};
+  });
+}
+const pinFrom = v => { const m = String(v).match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || String(v).match(/[?&](?:q|query|ll|daddr|destination)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/) || String(v).match(/^\s*(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})\s*$/); return m ? {lat: +(+m[1]).toFixed(5), lon: +(+m[2]).toFixed(5)} : null; };
 
 /* ---------- auth ---------- */
 function signInView(msg) {
@@ -277,9 +309,9 @@ async function dayView(id) {
       <button class="add" data-add="schedule">+ Add schedule item</button></div>`;
   const locHtml = () => `
     <div class="rows" id="loc">${D.locations.map((l, i) => `<div class="r"><button class="rm" data-rm="locations" data-i="${i}" aria-label="Remove">×</button><div class="grid">
-      <label>Name<input data-a="locations" data-i="${i}" data-f="name" value="${esc(l.name)}"></label>
+      <label>Name<input data-a="locations" data-i="${i}" data-f="name" data-geo="loc" autocomplete="off" value="${esc(l.name)}" placeholder="Search or type"></label>
       <label>Status<select data-a="locations" data-i="${i}" data-f="status">${STATUS.map(s => `<option ${s === l.status ? "selected" : ""}>${s}</option>`).join("")}</select></label>
-      <label class="w">Address<input data-a="locations" data-i="${i}" data-f="address" value="${esc(l.address)}"></label>
+      <label class="w">Address or Google Maps link${l.lat != null && l.lat !== "" ? ` <span class="found">· pinned</span>` : ""}<input data-a="locations" data-i="${i}" data-f="address" data-geo="loc" autocomplete="off" value="${esc(l.address)}" placeholder="Search, or paste a dropped-pin link for unnamed spots"></label>
       <label class="w">Website (optional)<input data-a="locations" data-i="${i}" data-f="link" value="${esc(l.link)}" placeholder="https://"></label></div></div>`).join("")}
       <button class="add" data-add="locations">+ Add location</button></div>`;
   const crewHtml = () => `
@@ -307,11 +339,11 @@ async function dayView(id) {
         ${f("Est. wrap", "wrap", 'placeholder="18:00"')}
         <label>Time zone<select data-k="tz">${TZ.map(t => `<option ${t === (D.tz || "Europe/London") ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       </div></div>
-      <h2>Meeting point</h2><div class="panel"><div class="grid">${f("Label", "meeting.name", 'placeholder="Meeting point"')}${f("Address", "meeting.address", "", "w")}</div></div>
+      <h2>Meeting point</h2><div class="panel"><div class="grid">${f("Label", "meeting.name", 'placeholder="Meeting point"')}${f("Address or Google Maps link", "meeting.address", 'data-geo="meet" autocomplete="off" placeholder="Search a town, beach, address"', "w")}</div></div>
       <h2>Weather spot</h2><div class="panel"><div class="grid">
-        <label class="w">Place (town or beach)<input data-k="weather.place" id="wp" value="${esc(D.weather.place)}" placeholder="Penmaen, Gower"></label>
+        <label class="w">Place (town or beach)<input data-k="weather.place" id="wp" data-geo="wx" autocomplete="off" value="${esc(D.weather.place)}" placeholder="Search, or it fills from your first location"></label>
         ${f("If no forecast yet, show", "weather.fallback", 'placeholder="Expect 15° and bright"', "w")}</div>
-        <div class="bar"><button class="btn ghost small" id="geo">Find coordinates</button><span class="found" id="geot">${D.weather.lat !== "" && D.weather.lat != null ? esc(`Set: ${(+D.weather.lat).toFixed(3)}, ${(+D.weather.lon).toFixed(3)}`) : ""}</span></div>
+        <div class="bar"><span class="found" id="geot">${D.weather.lat !== "" && D.weather.lat != null ? esc(`Set: ${(+D.weather.lat).toFixed(3)}, ${(+D.weather.lon).toFixed(3)}`) : ""}</span></div>
         <p class="hint">Coordinates power the live forecast, sunrise, sunset and golden hour.</p></div>
       <h2>Schedule</h2>${rowsHtml()}
       <h2>Locations</h2>${locHtml()}
@@ -323,8 +355,8 @@ async function dayView(id) {
         <p class="hint">Pick which chapters or locations are shot today. Crew see them as cards, plus a button to open the full sheet. Share the sheet as "anyone with the link can view" so crew can open it.</p></div>
       <h2>Notes</h2><div class="panel"><textarea data-k="notes" placeholder="Dress code, parking, what to bring">${esc(D.notes)}</textarea></div>
       <h2>Safety</h2><div class="panel"><div class="grid">
-        ${f("Nearest A&E", "hospital", "", "w")}${f("Emergency numbers", "emergency", "", "w")}</div>
-        <div class="bar"><a class="btn ghost small" id="aeh" target="_blank" rel="noopener" href="#">Find nearest A&amp;E</a></div></div>
+        ${f("Nearest A&E", "hospital", 'data-geo="hosp" autocomplete="off"', "w")}${f("Emergency numbers", "emergency", "", "w")}</div>
+        <div class="bar"><button class="btn ghost small" id="aeh" type="button">Suggest nearest hospitals</button></div></div>
       <h2>Producer</h2><div class="panel"><div class="grid">${f("Name", "producer.name")}${f("Phone", "producer.phone", 'type="tel"')}</div></div>
       <h2>Danger zone</h2><div class="bar" id="dz"><button class="btn danger small" id="ddel">Delete this day</button></div>
       <div class="save"><div class="in"><label class="toggle"><input type="checkbox" id="pub" ${published ? "checked" : ""}> Live</label><span class="st" id="st">All saved</span><button class="btn" id="sv">Save</button></div></div>`;
@@ -332,12 +364,41 @@ async function dayView(id) {
   }
   const setPath = (path, v) => { const ks = path.split("."); let o = D; ks.slice(0, -1).forEach(k => o = o[k] = o[k] || {}); o[ks.at(-1)] = v; };
   const mark = () => { dirty = true; $("#st").textContent = "Unsaved changes"; };
-  const aeLink = () => { const a = D.meeting.address || D.locations[0]?.address || D.weather.place || ""; $("#aeh").href = "https://www.google.com/maps/search/" + encodeURIComponent("A&E hospital near " + a); };
+  const near = () => { const w = D.weather; if (w.lat !== "" && w.lat != null) return {lat: w.lat, lon: w.lon}; const l = D.locations.find(l => l.lat != null && l.lat !== ""); if (l) return l; if (D.meeting.lat != null) return D.meeting; return null; };
+  let sugT = 0;
+  const closeSug = () => view.querySelectorAll(".sug").forEach(x => x.remove());
+  function showSug(input, list, apply) {
+    closeSug(); if (!list.length) return;
+    const box = document.createElement("div"); box.className = "sug";
+    box.innerHTML = list.map((r, k) => `<button type="button" data-s="${k}">${esc(r.name)}<small>${esc([r.kind, r.label].filter(Boolean).join(" · "))}</small></button>`).join("");
+    box.onmousedown = e => e.preventDefault();
+    box.onclick = e => { const b = e.target.closest("[data-s]"); if (!b) return; e.stopPropagation(); apply(list[+b.dataset.s]); closeSug(); };
+    input.parentElement.appendChild(box);
+  }
+  const fillWeather = r => { if (D.weather.lat === "" || D.weather.lat == null) { D.weather.place = r.town || r.name; D.weather.lat = r.lat; D.weather.lon = r.lon; } };
+  const redraw = () => { const y = scrollY; draw(); scrollTo(0, y); $("#st").textContent = "Unsaved changes"; };
+  function applyGeo(t, r) {
+    const g = t.dataset.geo;
+    if (g === "meet") { D.meeting.address = r.label; D.meeting.lat = r.lat; D.meeting.lon = r.lon; fillWeather(r); }
+    else if (g === "loc") { const l = D.locations[+t.dataset.i]; if (!l.name || t.dataset.f === "name") l.name = r.name; l.address = r.label; l.lat = r.lat; l.lon = r.lon; fillWeather(r); }
+    else if (g === "hosp") D.hospital = r.label;
+    else if (g === "wx") { D.weather.place = r.town && r.town !== r.name ? r.name + ", " + r.town : r.name; D.weather.lat = r.lat; D.weather.lon = r.lon; }
+    mark(); redraw();
+  }
   function wire() {
-    aeLink();
     view.oninput = e => {
       const t = e.target;
-      if (t.dataset.k) { setPath(t.dataset.k, t.value); mark(); if (t.dataset.k.startsWith("meeting")) aeLink(); }
+      if (t.dataset.geo && e.type === "input") {
+        const pin = pinFrom(t.value);
+        if (pin && t.dataset.geo === "loc") { const l = D.locations[+t.dataset.i]; l.lat = pin.lat; l.lon = pin.lon; l.address = `Pin ${pin.lat}, ${pin.lon}`; fillWeather({...pin, name: l.name || "Location", town: ""}); mark(); return redraw(); }
+        if (pin && t.dataset.geo === "meet") { D.meeting.lat = pin.lat; D.meeting.lon = pin.lon; D.meeting.address = `Pin ${pin.lat}, ${pin.lon}`; mark(); return redraw(); }
+        clearTimeout(sugT);
+        if (t.value.trim().length >= 3) sugT = setTimeout(() => placeSearch(t.value.trim(), near()).then(list => document.activeElement === t && showSug(t, list, r => applyGeo(t, r))).catch(() => {}), 350);
+        else closeSug();
+        if (t.dataset.geo === "wx") { D.weather.lat = ""; D.weather.lon = ""; }
+        if (t.dataset.geo === "loc" && t.dataset.f === "address") { const l = D.locations[+t.dataset.i]; l.lat = ""; l.lon = ""; }
+      }
+      if (t.dataset.k) { setPath(t.dataset.k, t.value); mark(); }
       else if (t.dataset.a) {
         D[t.dataset.a][+t.dataset.i][t.dataset.f] = t.value; mark();
         if (t.dataset.a === "crew" && t.dataset.f === "name") {
@@ -354,30 +415,26 @@ async function dayView(id) {
     };
     $("#pub").onchange = e => { published = e.target.checked; mark(); };
     $("#sv").onclick = save;
-    $("#geo").onclick = async () => {
-      const p = $("#wp").value.trim(); if (!p) return $("#wp").focus();
-      $("#geot").textContent = "Searching";
-      try {
-        const q = p.split(",")[0];
-        const j = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=en`)).json();
-        const r = j.results?.[0]; if (!r) throw 0;
-        D.weather.lat = +r.latitude.toFixed(4); D.weather.lon = +r.longitude.toFixed(4); if (r.timezone && TZ.includes(r.timezone)) { D.tz = r.timezone; view.querySelector('[data-k="tz"]').value = r.timezone; }
-        $("#geot").textContent = `Found ${[r.name, r.admin1, r.country].filter(Boolean).join(", ")}`; mark();
-      } catch { $("#geot").textContent = "Not found. Try just the town name."; }
+    $("#aeh").onclick = async () => {
+      const n = near(); const inp = view.querySelector('[data-geo="hosp"]');
+      if (!n) { toast("Add a location or meeting point first"); return inp.focus(); }
+      try { const list = await placeSearch("hospital", n, "amenity:hospital"); inp.focus(); showSug(inp, list, r => applyGeo(inp, r)); if (!list.length) toast("No hospitals found nearby"); } catch { toast("Search failed"); }
     };
+    view.addEventListener("focusout", e => { if (e.target.dataset?.geo) setTimeout(closeSug, 150); });
     $("#shi").onclick = async () => {
       const u = $("#shu").value.trim(); if (!u) return $("#shu").focus();
       $("#sht").textContent = "Reading shotlist";
       try {
-        const {items} = await readShotlist(u);
-        const chaps = [...new Set(items.map(i => i.chapter || "Shots"))];
+        const {items, bySlot, tab} = await readShotlist(u);
+        const key = i => (bySlot ? i.slot : i.chapter) || "Shots";
+        const chaps = [...new Set(items.map(key))];
         const dayKey = (D.day || "").toLowerCase().replace(/\s+/g, "");
-        const pre = new Set(D.shots.items.map(i => i.chapter || "Shots"));
-        $("#shc").innerHTML = `<div class="rows">${chaps.map((ch, k) => { const n = items.filter(i => (i.chapter || "Shots") === ch).length; const auto = pre.has(ch) || items.some(i => (i.chapter || "Shots") === ch && i.day && i.day.toLowerCase().replace(/\s+/g, "").includes(dayKey)); return `<label class="toggle"><input type="checkbox" data-ch="${k}" ${auto ? "checked" : ""}> ${esc(ch)} <span class="hint">(${n})</span></label>`; }).join("")}</div><div class="bar"><button class="btn small" id="shok">Use these on this day</button></div>`;
-        $("#sht").textContent = items.length + " shots found";
+        const pre = new Set(D.shots.items.map(i => i.n));
+        $("#shc").innerHTML = `<div class="rows">${chaps.map((ch, k) => { const n = items.filter(i => key(i) === ch).length; const auto = items.some(i => key(i) === ch && (pre.has(i.n) || (dayKey && String(i.slot).toLowerCase().replace(/\s+/g, "").includes(dayKey)))); return `<label class="toggle"><input type="checkbox" data-ch="${k}" ${auto ? "checked" : ""}> ${esc(ch)} <span class="hint">(${n})</span></label>`; }).join("")}</div><div class="bar"><button class="btn small" id="shok">Use these on this day</button></div>`;
+        $("#sht").textContent = `${items.length} shots found on "${tab}". Pick ${bySlot ? "the slots" : "the locations"} for this day:`;
         $("#shok").onclick = () => {
           const pick = new Set([...view.querySelectorAll("[data-ch]:checked")].map(x => chaps[+x.dataset.ch]));
-          D.shots.items = items.filter(i => pick.has(i.chapter || "Shots")).map(({day, ...r}) => r);
+          D.shots.items = items.filter(i => pick.has(key(i)));
           $("#shc").innerHTML = ""; $("#sht").textContent = D.shots.items.length + " shots on this day"; mark();
         };
       } catch (er) { $("#sht").textContent = er.message || "Couldn't read that sheet"; }
