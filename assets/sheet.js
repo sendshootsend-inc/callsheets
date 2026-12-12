@@ -83,6 +83,7 @@ window.CallSheet = (() => {
       : `<a href="${esc(a.href)}" ${/^(tel|sms):/.test(a.href) ? "" : 'target="_blank" rel="noopener"'}>${I(a.icon || "map")}<b style="font-weight:400">${esc(a.label)}</b></a>`).join("");
     document.documentElement.classList.add("lock");
     veil.classList.add("on"); veil.setAttribute("aria-hidden", "false");
+    window.Squircle?.apply(veil);
     box.querySelector("a,button").focus({preventScroll: true});
   }
   function closeSheet() { veil.classList.remove("on"); veil.setAttribute("aria-hidden", "true"); document.documentElement.classList.remove("lock"); lastFocus?.focus({preventScroll: true}); }
@@ -181,6 +182,7 @@ window.CallSheet = (() => {
       rows.forEach((el, i) => { el.classList.toggle("now", i === cur); el.classList.toggle("past", i < cur); el.querySelector(".now-tag")?.remove(); if (i === cur) el.insertAdjacentHTML("beforeend", '<span class="now-tag">Now</span>'); });
     };
     tick(); clearInterval(render.iv); render.iv = setInterval(tick, 30000);
+    window.Squircle?.apply(document);
 
     root.onclick = e => {
       const a = e.target.closest("[data-act],[data-loc],[data-p]"); if (!a || a.disabled) return;
@@ -238,3 +240,40 @@ document.addEventListener("click", e => {
     location.href = "googlesheets://" + rest;
   }
 }, true);
+
+
+/* Apple-style continuous corners (squircles), Figma's smoothing method, as clip paths.
+   Radii come from each element's CSS border-radius, so concentric rules in the CSS still hold. */
+window.Squircle = (() => {
+  const SEL = ".hero,.btn,.card,.wx,.chip,.note,.tile,.num,.grp,.cancel,.skel i", SM = 0.6, R = Math.PI / 180;
+  const corner = (r, max) => {
+    r = Math.min(r, max); let s = SM, p = (1 + s) * r;
+    if (p > max) { p = max; s = Math.max(0, p / r - 1); }
+    const arc = 90 * (1 - s), L = Math.sin(arc / 2 * R) * r * Math.SQRT2, al = (90 - arc) / 2;
+    const p34 = r * Math.tan(al / 2 * R), be = 45 * s, c = p34 * Math.cos(be * R), d = c * Math.tan(be * R);
+    const b = (p - L - c - d) / 3, a = 2 * b;
+    return {r, p, a, b, c, d, L};
+  };
+  const f = n => +n.toFixed(2);
+  function path(w, h, rs) {
+    const m = Math.min(w, h) / 2, [tl, tr, br, bl] = rs.map(r => corner(r, m));
+    const C = (k, x1, y1, x2, y2, x, y) => `c ${[x1, y1, x2, y2, x, y].map(f).join(" ")}`;
+    const A = (k, x, y) => k.r ? `a ${f(k.r)} ${f(k.r)} 0 0 1 ${f(x)} ${f(y)}` : "";
+    let q = `M ${f(w - tr.p)} 0 `;
+    q += C(tr, tr.a, 0, tr.a + tr.b, 0, tr.a + tr.b + tr.c, tr.d) + A(tr, tr.L, tr.L) + C(tr, tr.d, tr.c, tr.d, tr.b + tr.c, tr.d, tr.a + tr.b + tr.c);
+    q += ` L ${f(w)} ${f(h - br.p)} ` + C(br, 0, br.a, 0, br.a + br.b, -br.d, br.a + br.b + br.c) + A(br, -br.L, br.L) + C(br, -br.c, br.d, -(br.b + br.c), br.d, -(br.a + br.b + br.c), br.d);
+    q += ` L ${f(bl.p)} ${f(h)} ` + C(bl, -bl.a, 0, -(bl.a + bl.b), 0, -(bl.a + bl.b + bl.c), -bl.d) + A(bl, -bl.L, -bl.L) + C(bl, -bl.d, -bl.c, -bl.d, -(bl.b + bl.c), -bl.d, -(bl.a + bl.b + bl.c));
+    q += ` L 0 ${f(tl.p)} ` + C(tl, 0, -tl.a, 0, -(tl.a + tl.b), tl.d, -(tl.a + tl.b + tl.c)) + A(tl, tl.L, -tl.L) + C(tl, tl.c, -tl.d, tl.b + tl.c, -tl.d, tl.a + tl.b + tl.c, -tl.d) + " Z";
+    return q;
+  }
+  const ok = window.CSS?.supports?.("clip-path", 'path("M0 0")') && "ResizeObserver" in window;
+  const ro = ok && new ResizeObserver(es => es.forEach(e => draw(e.target)));
+  function draw(el) {
+    const w = el.offsetWidth, h = el.offsetHeight; if (!w || !h) return;
+    if (!el._r) { const cs = getComputedStyle(el); el._r = ["borderTopLeftRadius", "borderTopRightRadius", "borderBottomRightRadius", "borderBottomLeftRadius"].map(k => parseFloat(cs[k]) || 0); el.style.borderRadius = "0"; }
+    el.style.clipPath = `path("${path(w, h, el._r)}")`;
+  }
+  function apply(root) { if (!ok) return; root.querySelectorAll(SEL).forEach(el => { if (el._sq) return draw(el); el._sq = 1; ro.observe(el); draw(el); }); }
+  return {apply, path};
+})();
+Squircle.apply(document);
