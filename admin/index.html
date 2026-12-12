@@ -66,6 +66,42 @@ label{position:relative}
 .sug button{display:block;width:100%;text-align:left;padding:10px 12px;background:none;border:0;border-bottom:1px solid var(--line);min-height:44px;color:var(--ink);font-size:15px;font-weight:600}
 .sug button:last-child{border-bottom:0}
 .sug small{display:block;color:var(--mut);font-weight:500;font-size:13px}
+.cr{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 12px;display:grid;gap:8px}
+.crh{display:flex;align-items:center;gap:12px}
+.av{width:40px;height:40px;border-radius:50%;background:linear-gradient(160deg,#5E6B85,#353D4D);color:#EFEDEA;display:grid;place-items:center;font-weight:700;font-size:15px;flex:none}
+.crn{flex:1;display:grid}
+.crn input{background:none;border:0;padding:2px 0;min-height:0;border-radius:6px}
+.crn .nm{font-weight:700;font-size:17px}.crn .rl{font-size:14px;color:var(--mut)}
+.rm2{background:none;border:0;color:var(--mut);font-size:22px;width:40px;height:40px;flex:none}
+.crf{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:8px;padding-left:52px}
+.crf input{background:var(--bg);min-height:40px;padding:8px 10px}
+.btn.pk{width:100%;min-height:50px;border-radius:14px}
+.pk-veil{position:fixed;inset:0;z-index:30;background:#0008;display:flex;align-items:flex-end;justify-content:center;opacity:0;transition:opacity .3s cubic-bezier(.32,.72,0,1)}
+.pk-veil.on{opacity:1}
+.pk-sheet{width:100%;max-width:640px;height:calc(100% - 44px - env(safe-area-inset-top));background:var(--card);border-radius:20px 20px 0 0;display:flex;flex-direction:column;transform:translateY(100%);transition:transform .45s cubic-bezier(.32,.72,0,1);padding-bottom:env(safe-area-inset-bottom)}
+.pk-veil.on .pk-sheet{transform:none}
+.pk-top{display:flex;align-items:center;justify-content:space-between;padding:12px 8px 6px}
+.pk-top b{font-size:17px}
+.pk-x,.pk-ok{background:none;border:0;color:var(--blue);font-size:17px;min-height:44px;padding:0 10px}
+.pk-ok{font-weight:700}.pk-ok:disabled{color:var(--mut);opacity:.6}
+.pk-q{margin:4px 16px 8px;width:auto;border-radius:12px;background:var(--bg);border:0}
+.pk-cats{display:flex;gap:8px;overflow-x:auto;padding:4px 16px 10px;scrollbar-width:none;flex:none}
+.pk-cats button{flex:none;border:0;border-radius:99px;padding:0 14px;min-height:34px;background:var(--bg);color:var(--ink);font-weight:600;font-size:14px}
+.pk-cats button.on{background:var(--ink);color:var(--bg)}
+.pk-list{flex:1;overflow-y:auto;padding:0 16px 12px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.pk-list h3{font-size:13px;font-weight:600;color:var(--mut);margin:14px 4px 6px;text-transform:uppercase;letter-spacing:.04em}
+.pk-grp{background:var(--bg);border-radius:14px;overflow:hidden}
+.pk-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;padding:10px 14px;min-height:60px;color:var(--ink);position:relative}
+.pk-row+.pk-row::before{content:"";position:absolute;left:66px;right:0;top:0;border-top:1px solid var(--line)}
+.pk-row:active{background:#ffffff0d}
+.pk-row:disabled{opacity:.45}
+.pk-row .m{flex:1;display:grid}.pk-row b{font-weight:600}.pk-row small{color:var(--mut);font-size:13px;line-height:1.3}
+.pk-row .nop{color:var(--amber)}
+.pk-row .tick{width:24px;height:24px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:13px;font-weight:800;flex:none}
+.pk-row.ck .tick{background:var(--blue);border-color:var(--blue);color:var(--bg)}
+.pk-new{margin:0 16px 12px;min-height:48px;border:1px dashed var(--line);border-radius:14px;background:none;color:var(--ink);font-weight:600;flex:none}
+.pk-err{background:var(--bg);border-radius:14px;padding:16px;display:grid;gap:10px;margin-top:8px}
+.pk-err p{margin:0;color:var(--mut);font-size:14px}
 @media (max-width:420px){.grid{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
@@ -119,19 +155,25 @@ async function freshToken() {
 }
 
 /* ---------- Contacts from SSS Network sheet ---------- */
-let contacts = [];
+let contacts = [], contactsErr = null;
 async function sheetGet(range, sid = SSS.networkSheet) {
   const t = await freshToken();
   const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${encodeURIComponent(range)}`, {headers: {Authorization: "Bearer " + t}});
-  if (!r.ok) throw new Error("Sheets " + r.status);
+  if (!r.ok) {
+    const m = (await r.json().catch(() => ({})))?.error?.message || "";
+    if (/has not been used|disabled/i.test(m)) throw Object.assign(new Error("The Google Sheets API is switched off for this app."), {api: 1});
+    throw new Error(r.status === 403 ? "No access to the SSS Network sheet with this Google account." : "Couldn't read the SSS Network sheet (" + r.status + ").");
+  }
   return (await r.json()).values || [];
 }
 async function loadContacts(force) {
   if (contacts.length && !force) return contacts;
-  const [net, key] = await Promise.all([sheetGet("Network!A2:G"), sheetGet("'Key people'!A2:H").catch(() => [])]);
+  let net, key;
+  try { [net, key] = await Promise.all([sheetGet("Network!A2:G"), sheetGet("'Key people'!A2:H").catch(() => [])]); contactsErr = null; }
+  catch (er) { contactsErr = er; throw er; }
   const list = [];
-  net.forEach(r => r[2] && list.push({name: r[2].trim(), role: (r[3] || r[1] || "").trim(), cat: r[1] || "", phone: (r[6] || "").trim(), email: r[5] || ""}));
-  key.forEach(r => r[2] && !list.some(c => c.name === r[2].trim()) && list.push({name: r[2].trim(), role: [r[3], r[4]].filter(Boolean).join(", "), cat: r[1] || "", phone: "", email: r[7] || ""}));
+  net.forEach(r => r[2] && list.push({name: r[2].trim(), role: (r[3] || r[1] || "").trim(), cat: (r[1] || "Other").trim(), company: r[4] || "", phone: /\d{5}/.test(r[6] || "") ? r[6].split("·")[0].trim() : "", email: r[5] || ""}));
+  key.forEach(r => r[2] && !list.some(c => c.name === r[2].trim()) && list.push({name: r[2].trim(), role: r[3] || "", company: r[4] || r[1] || "", cat: "Client", phone: "", email: r[7] || ""}));
   list.sort((a, b) => a.name.localeCompare(b.name));
   contacts = list;
   $("#people").innerHTML = list.map(c => `<option value="${esc(c.name)}">${esc(c.role)}</option>`).join("");
@@ -323,19 +365,70 @@ async function dayView(id) {
       <label class="w">Address or Google Maps link${l.lat != null && l.lat !== "" ? ` <span class="found">· pinned</span>` : ""}<input data-a="locations" data-i="${i}" data-f="address" data-geo="loc" autocomplete="off" value="${esc(l.address)}" placeholder="Search, or paste a dropped-pin link for unnamed spots"></label>
       <label class="w">Website (optional)<input data-a="locations" data-i="${i}" data-f="link" value="${esc(l.link)}" placeholder="https://"></label></div></div>`).join("")}
       <button class="add" data-add="locations">+ Add location</button></div>`;
+  const ini = n => String(n || "?").split(/\s+/).filter(Boolean).map(w => w[0]).join("").slice(0, 2).toUpperCase();
   const crewHtml = () => `
-    <div class="rows" id="crw">${D.crew.map((p, i) => `<div class="r"><button class="rm" data-rm="crew" data-i="${i}" aria-label="Remove">×</button><div class="grid">
-      <label class="w">Name<input data-a="crew" data-i="${i}" data-f="name" data-sug="crew" autocomplete="off" value="${esc(p.name)}" placeholder="Type a name or role, pick from your network"></label>
-      <label>Role today<input data-a="crew" data-i="${i}" data-f="role" data-sug="role" autocomplete="off" value="${esc(p.role)}"></label>
-      <label>Phone<input data-a="crew" data-i="${i}" data-f="phone" type="tel" value="${esc(p.phone)}"></label>
-      <label>Call time (if not general)<input data-a="crew" data-i="${i}" data-f="call" type="time" value="${esc(p.call)}"></label></div></div>`).join("")}
-      <button class="add" data-add="crew">+ Add person</button>
+    <div class="rows" id="crw">${D.crew.map((p, i) => `<div class="cr">
+      <div class="crh"><span class="av">${esc(ini(p.name))}</span>
+        <div class="crn"><input class="nm" data-a="crew" data-i="${i}" data-f="name" data-sug="crew" autocomplete="off" value="${esc(p.name)}" placeholder="Name" aria-label="Name">
+        <input class="rl" data-a="crew" data-i="${i}" data-f="role" data-sug="role" autocomplete="off" value="${esc(p.role)}" placeholder="Role today" aria-label="Role today"></div>
+        <button class="rm2" data-rm="crew" data-i="${i}" aria-label="Remove ${esc(p.name)}">×</button></div>
+      <div class="crf"><label>Phone<input data-a="crew" data-i="${i}" data-f="phone" type="tel" value="${esc(p.phone)}" placeholder="${p.name ? "No number yet" : ""}"></label>
+        <label>Call<input data-a="crew" data-i="${i}" data-f="call" type="time" value="${esc(p.call)}"></label></div></div>`).join("")}
+      <button class="btn pk" id="pk-open" type="button">+ Add from your network</button>
+      <div class="bar"><button class="btn ghost small" data-add="crew" type="button">+ Someone not in the network</button></div>
       <div class="panel" id="nwp" hidden><b>New contact</b><p class="hint">Saved into your SSS Network sheet for next time.</p>
         <div class="grid"><label class="w">Name<input id="nw-name"></label><label>Role<input id="nw-role" placeholder="MUA"></label><label>Phone<input id="nw-phone" type="tel"></label>
         <label>Category<select id="nw-cat"><option>Crew</option><option>Model</option><option>Client</option><option>Agency</option><option>Supplier</option></select></label><label>Email<input id="nw-email" type="email"></label></div>
         <div class="bar"><button class="btn small" id="nw-save">Save and add</button><button class="btn ghost small" id="nw-cx">Cancel</button></div></div>
-      <div class="bar"><button class="btn ghost small" id="nw-open">+ New contact</button><button class="btn ghost small" id="reload">Refresh network</button></div>
       <p class="hint" id="cstat"></p></div>`;
+
+  /* network picker: search, filter, tick several, add in one go */
+  function openPicker() {
+    const sel = new Set(), on = new Set(D.crew.map(p => p.name.toLowerCase()));
+    let cat = "All", q = "";
+    const ORDER = ["Crew", "Model", "Agency", "Client", "Location", "Supplier"];
+    const pk = document.createElement("div"); pk.className = "pk-veil";
+    pk.innerHTML = `<div class="pk-sheet" role="dialog" aria-modal="true" aria-label="Add people">
+      <div class="pk-top"><button class="pk-x" type="button">Cancel</button><b>Add people</b><button class="pk-ok" type="button" disabled>Add</button></div>
+      <input class="pk-q" type="search" placeholder="Search name, role or agency" autocomplete="off">
+      <div class="pk-cats"></div><div class="pk-list"><p class="hint">Loading your network…</p></div>
+      <button class="pk-new" type="button">+ New contact, saved to SSS Network</button></div>`;
+    document.body.appendChild(pk); document.documentElement.style.overflow = "hidden";
+    requestAnimationFrame(() => pk.classList.add("on"));
+    const $$ = x => pk.querySelector(x), close = () => { pk.classList.remove("on"); document.documentElement.style.overflow = ""; setTimeout(() => pk.remove(), 300); };
+    const list = () => {
+      if (contactsErr || !contacts.length) {
+        $$(".pk-cats").innerHTML = "";
+        $$(".pk-list").innerHTML = contactsErr ? `<div class="pk-err"><b>Couldn't load your network</b><p>${esc(contactsErr.message)}</p>${contactsErr.api ? `<a class="btn small" href="https://console.cloud.google.com/apis/library/sheets.googleapis.com?project=${SSS.firebase.projectId}" target="_blank" rel="noopener">Enable it in Google Cloud</a>` : ""}<button class="btn ghost small pk-retry" type="button">Try again</button></div>` : `<p class="hint">Loading your network…</p>`;
+        return;
+      }
+      const cats = ["All", ...ORDER.filter(c => contacts.some(x => x.cat === c)), ...[...new Set(contacts.map(x => x.cat))].filter(c => !ORDER.includes(c))];
+      $$(".pk-cats").innerHTML = cats.map(c => `<button type="button" data-c="${esc(c)}" class="${c === cat ? "on" : ""}">${esc(c)}</button>`).join("");
+      const v = q.toLowerCase(), hit = c => (cat === "All" || c.cat === cat) && (!v || [c.name, c.role, c.company].join(" ").toLowerCase().includes(v));
+      const groups = (cat === "All" ? cats.slice(1) : [cat]).map(g => [g, contacts.map((c, i) => [c, i]).filter(([c]) => c.cat === g && hit(c))]).filter(([, l]) => l.length);
+      $$(".pk-list").innerHTML = groups.length ? groups.map(([g, l]) => `<h3>${esc(g)}</h3><div class="pk-grp">${l.map(([c, i]) => {
+        const has = on.has(c.name.toLowerCase()), ck = has || sel.has(i);
+        return `<button type="button" class="pk-row${ck ? " ck" : ""}" data-i="${i}" ${has ? "disabled" : ""}><span class="av">${esc(ini(c.name))}</span><span class="m"><b>${esc(c.name)}</b><small>${esc([c.role, c.company].filter(Boolean).join(" · "))}</small>${c.phone ? "" : `<small class="nop">No phone in sheet</small>`}</span><span class="tick">${ck ? "✓" : ""}</span></button>`;
+      }).join("")}</div>`).join("") : `<p class="hint">Nobody matches "${esc(q)}". Add them as a new contact below.</p>`;
+    };
+    const ok = () => { const b = $$(".pk-ok"); b.disabled = !sel.size; b.textContent = sel.size ? `Add ${sel.size}` : "Add"; };
+    pk.onclick = e => {
+      if (e.target === pk || e.target.closest(".pk-x")) return close();
+      const r = e.target.closest(".pk-row"); if (r && !r.disabled) { const i = +r.dataset.i; sel.has(i) ? sel.delete(i) : sel.add(i); r.classList.toggle("ck"); r.querySelector(".tick").textContent = sel.has(i) ? "✓" : ""; return ok(); }
+      const c = e.target.closest("[data-c]"); if (c) { cat = c.dataset.c; return list(); }
+      if (e.target.closest(".pk-retry")) { contactsErr = null; list(); loadContacts(true).then(list, list); return; }
+      if (e.target.closest(".pk-new")) { close(); $("#nwp").hidden = false; $("#nw-name").value = q; $("#nw-name").focus(); return; }
+      if (e.target.closest(".pk-ok")) {
+        [...sel].forEach(i => { const c = contacts[i]; D.crew.push({name: c.name, role: c.role, phone: c.phone, call: ""}); });
+        toast(sel.size === 1 ? contacts[[...sel][0]].name + " added" : sel.size + " people added");
+        close(); mark(); redraw();
+      }
+    };
+    $$(".pk-q").oninput = e => { q = e.target.value.trim(); list(); };
+    pk.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
+    list(); if (!contacts.length) loadContacts().then(list, list);
+    setTimeout(() => $$(".pk-q").focus(), 250);
+  }
 
   function draw() {
     view.innerHTML = `<a class="back" href="#shoot-${esc(meta.shootId)}">‹ ${esc(D.title || "Shoot")}</a>
@@ -440,7 +533,7 @@ async function dayView(id) {
         D[t.dataset.a][+t.dataset.i][t.dataset.f] = t.value; mark();
         if (t.dataset.a === "crew" && t.dataset.f === "name") {
           const c = contacts.find(c => c.name.toLowerCase() === t.value.trim().toLowerCase());
-          if (c) { const p = D.crew[+t.dataset.i]; p.name = c.name; if (!p.role) p.role = c.role; if (!p.phone) p.phone = c.phone; const r = t.closest(".r"); r.querySelector('[data-f="role"]').value = p.role; r.querySelector('[data-f="phone"]').value = p.phone; }
+          if (c) { const p = D.crew[+t.dataset.i]; p.name = c.name; if (!p.role) p.role = c.role; if (!p.phone) p.phone = c.phone; const r = t.closest(".cr, .r"); r.querySelector('[data-f="role"]').value = p.role; r.querySelector('[data-f="phone"]').value = p.phone; }
         }
       }
     };
@@ -478,9 +571,9 @@ async function dayView(id) {
         };
       } catch (er) { $("#sht").textContent = er.message || "Couldn't read that sheet"; }
     };
-    $("#nw-open").onclick = () => { $("#nwp").hidden = false; $("#nw-name").focus(); };
+    $("#pk-open").onclick = openPicker;
     $("#nw-cx").onclick = () => { $("#nwp").hidden = true; };
-    $("#reload").onclick = async () => { $("#cstat").textContent = "Loading network"; try { const l = await loadContacts(true); $("#cstat").textContent = l.length + " contacts loaded from SSS Network"; } catch (er) { $("#cstat").textContent = "Couldn't read the SSS Network sheet. Check the Sheets API is enabled."; } };
+    if ($("#reload")) $("#reload").onclick = async () => { $("#cstat").textContent = "Loading network"; try { const l = await loadContacts(true); $("#cstat").textContent = l.length + " contacts loaded from SSS Network"; } catch (er) { $("#cstat").textContent = "Couldn't read the SSS Network sheet. Check the Sheets API is enabled."; } };
     $("#nw-save").onclick = async () => {
       const c = {name: $("#nw-name").value.trim(), role: $("#nw-role").value.trim(), phone: $("#nw-phone").value.trim(), email: $("#nw-email").value.trim(), cat: $("#nw-cat").value};
       if (!c.name) return $("#nw-name").focus();
@@ -492,7 +585,7 @@ async function dayView(id) {
       $("#dn").onclick = () => { const y = scrollY; draw(); scrollTo(0, y); };
       $("#dy").onclick = async () => { await deleteDoc(doc(db, "days", id)); dirty = false; location.hash = "shoot-" + meta.shootId; };
     };
-    const c = $("#cstat"); if (c) c.textContent = contacts.length ? contacts.length + " contacts from SSS Network. Type a name to pick." : "Type a name. Your SSS Network contacts load after sign-in.";
+    const c = $("#cstat"); if (c) c.textContent = contactsErr ? "Network not loaded: " + contactsErr.message : contacts.length ? contacts.length + " people in your SSS Network." : "";
   }
   async function save() {
     $("#sv").disabled = true; $("#st").textContent = "Saving";
