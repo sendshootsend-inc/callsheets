@@ -61,6 +61,8 @@ textarea{min-height:90px;resize:vertical}
 .confirm{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .link{word-break:break-all;font-weight:700;color:var(--ink)}
 .found{font-size:13px;color:var(--sage)}
+.linked{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--bg);border-radius:12px;padding:12px 14px}
+.linked b{flex:1 1 60%}.linked small{order:3;flex-basis:100%;color:var(--mut);font-size:13px}.linked a{font-weight:700;font-size:14px}
 label{position:relative}
 .sug{position:absolute;left:0;right:0;top:100%;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:12px;margin-top:4px;overflow:hidden;box-shadow:0 12px 30px #0008}
 .sug button{display:block;width:100%;text-align:left;padding:10px 12px;background:none;border:0;border-bottom:1px solid var(--line);min-height:44px;color:var(--ink);font-size:15px;font-weight:600}
@@ -131,6 +133,7 @@ const db = getFirestore(app);
 const SCOPE = "https://www.googleapis.com/auth/spreadsheets";
 const provider = new GoogleAuthProvider();
 provider.addScope(SCOPE);
+provider.addScope("https://www.googleapis.com/auth/drive.metadata.readonly");
 provider.setCustomParameters({login_hint: SSS.admin});
 
 const $ = s => document.querySelector(s);
@@ -263,6 +266,60 @@ addEventListener("hashchange", () => auth.currentUser && route());
 /* ---------- routing ---------- */
 let dirty = false;
 addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+/* ---------- shotlist linking + sync ---------- */
+const sheetIdOf = u => (String(u || "").match(/\/d\/([\w-]{20,})/) || [])[1] || "";
+const normKey = v => String(v || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const shotKey = (res, i) => (res.bySlot ? i.slot : i.chapter) || "Shots";
+/* which groups belong to a day: manual picks win; otherwise slots/chapters that mention "Day 1" etc */
+function shotsForDay(res, D) {
+  const manual = Array.isArray(D.shots?.groups) && D.shots.groups.length ? new Set(D.shots.groups) : null;
+  const dk = normKey(D.day);
+  const pick = manual || new Set([...new Set(res.items.map(i => shotKey(res, i)))].filter(k => dk && normKey(k).includes(dk)));
+  return res.items.filter(i => pick.has(shotKey(res, i)));
+}
+const shotCache = new Map();
+async function readShotlistCached(url, force) {
+  const sid = sheetIdOf(url); const c = shotCache.get(sid);
+  if (!force && c && Date.now() - c.at < 60e3) return c.res;
+  const res = await readShotlist(url); shotCache.set(sid, {res, at: Date.now()}); return res;
+}
+function applyShots(D, res, url) {
+  const items = shotsForDay(res, D);
+  D.shots = Object.assign(D.shots || {}, {url, openUrl: res.openUrl, rowUrl: res.rowUrl, items, tab: res.tab, synced: Date.now()});
+  return items.length;
+}
+/* sync every day in a shoot from its linked shotlist (a day can point at its own sheet instead) */
+async function syncShoot(shootId, force) {
+  const sh = (await getDoc(doc(db, "shoots", shootId))).data(); if (!sh) return {days: 0};
+  const ds = await getDocs(query(collection(db, "days"), where("shootId", "==", shootId)));
+  let n = 0;
+  for (const d of ds.docs) {
+    const meta = d.data(), D = JSON.parse(meta.data || "{}"); D.shots = D.shots || {items: []};
+    const url = D.shots.own ? D.shots.url : sh.shotlist?.url; if (!url) continue;
+    const res = await readShotlistCached(url, force);
+    const before = JSON.stringify(D.shots.items || []); applyShots(D, res, url);
+    if (JSON.stringify(D.shots.items) !== before || force) { await updateDoc(doc(db, "days", d.id), {data: JSON.stringify(D), updated: serverTimestamp()}); n++; }
+  }
+  await updateDoc(doc(db, "shoots", shootId), {shotSynced: serverTimestamp()});
+  return {days: n};
+}
+/* Google Sheets the admin can pick from: Drive search when allowed, else sheets used before */
+async function listSheets() {
+  const recent = new Map();
+  (await getDocs(collection(db, "shoots"))).docs.forEach(d => { const x = d.data().shotlist; if (x?.url) recent.set(sheetIdOf(x.url), {name: x.title || "Shotlist", url: x.url}); });
+  try {
+    const t = await freshToken();
+    const q = encodeURIComponent("mimeType='application/vnd.google-apps.spreadsheet' and trashed=false");
+    const r = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&pageSize=60&fields=files(id,name,modifiedTime)`, {headers: {Authorization: "Bearer " + t}});
+    if (r.ok) (await r.json()).files.forEach(f => recent.set(f.id, {name: f.name, url: `https://docs.google.com/spreadsheets/d/${f.id}/edit`, mod: f.modifiedTime}));
+  } catch {}
+  const list = [...recent.values()];
+  return list.sort((a, b) => (/shot/i.test(b.name) - /shot/i.test(a.name)) || String(b.mod || "").localeCompare(String(a.mod || "")));
+}
+const sheetSelect = (id, cur, list) => `<select id="${id}"><option value="">${cur ? "Keep current" : "Pick a Google Sheet…"}</option>${list.map(f => `<option value="${esc(f.url)}" ${sheetIdOf(f.url) === sheetIdOf(cur) ? "selected" : ""}>${esc(f.name)}</option>`).join("")}<option value="__paste">Paste a link…</option></select>`;
+const ago = t => { if (!t) return "never"; const ms = Date.now() - (t.toMillis ? t.toMillis() : t); const m = Math.round(ms / 60e3); return m < 1 ? "just now" : m < 60 ? m + " min ago" : Math.round(m / 60) + " h ago"; };
+
 function route() {
   const h = location.hash.slice(1);
   scrollTo(0, 0);
@@ -310,6 +367,8 @@ async function shootView(id) {
     <h1>${esc(S.name)}</h1><p class="sub">${esc(S.client || "")}</p>
     <div class="bar"><button class="btn" id="nd">+ New day</button>${days.length ? `<button class="btn ghost" id="dup">Duplicate last day</button>` : ""}</div>
     <div class="card">${days.length ? days.map(d => `<a class="item" href="#day-${esc(d.id)}"><div class="m"><b>${esc(d.day || "Day")}</b><small>${esc(fmtDate(d.date))}</small></div><span class="pill ${d.published ? "live" : "draft"}">${d.published ? "Live" : "Draft"}</span><span aria-hidden="true">›</span></a>`).join("") : `<div class="item"><div class="m"><small>No days yet</small></div></div>`}</div>
+    <h2>Shotlist</h2>
+    <div class="panel" id="slp"><p class="hint">Loading…</p></div>
     <h2>Shoot settings</h2>
     <div class="panel"><div class="grid"><label class="w">Shoot name<input id="sn" value="${esc(S.name)}"></label><label class="w">Client<input id="sc" value="${esc(S.client || "")}"></label></div>
     <div class="bar"><button class="btn ghost small" id="ss">Save name</button><button class="btn ghost small" id="ar">${S.archived ? "Unarchive" : "Archive shoot"}</button><span class="confirm" id="delw"><button class="btn danger small" id="del">Delete shoot</button></span></div>
@@ -321,11 +380,32 @@ async function shootView(id) {
       producer: {name: "Rihards Sarma", phone: "07597000868"}};
     const data = from ? Object.assign(JSON.parse(from.data), {day: "Day " + n, version: "v1"}) : blank;
     if (from && data.date) { const [y, m, d] = data.date.split("-").map(Number); data.date = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10); }
-    if (from) { data.shots = {url: data.shots?.url || "", openUrl: data.shots?.openUrl || "", items: []}; }
+    data.shots = {url: S.shotlist?.url || "", items: []};
+    if (S.shotlist?.url) try { applyShots(data, await readShotlistCached(S.shotlist.url), S.shotlist.url); } catch {}
     const did = slug(S.name + " d" + n) + "-" + rand(4);
     await setDoc(doc(db, "days", did), {shootId: id, title: data.title, day: data.day, date: data.date || "", published: false, updated: serverTimestamp(), data: JSON.stringify(data)});
     location.hash = "day-" + did;
   };
+  const slp = async () => {
+    const cur = S.shotlist?.url || "", list = await listSheets();
+    $("#slp").innerHTML = `${cur ? `<div class="linked"><b>${esc(S.shotlist.title || "Shotlist")}</b><small>Linked to every day of this shoot · synced ${ago(S.shotSynced)}</small><a href="${esc(cur)}" target="_blank" rel="noopener">Open</a></div>` : `<p class="hint">Link this shoot's shotlist once. Every day pulls its shots automatically (slots tagged "Day 1", "Day 2"…), and stays in sync.</p>`}
+      <label>${cur ? "Switch shotlist" : "Shotlist"}${sheetSelect("slsel", cur, list)}</label>
+      <label id="slpw" hidden>Google Sheets link<input id="slurl" placeholder="https://docs.google.com/spreadsheets/d/..."></label>
+      <div class="bar">${cur ? `<button class="btn small" id="slsync">Sync now</button>` : ""}<button class="btn ghost small" id="slset" hidden>Link this sheet</button><span class="found" id="slst"></span></div>`;
+    const pickUrl = () => $("#slsel").value === "__paste" ? $("#slurl").value.trim() : $("#slsel").value;
+    $("#slsel").onchange = () => { $("#slpw").hidden = $("#slsel").value !== "__paste"; $("#slset").hidden = !$("#slsel").value || sheetIdOf(pickUrl()) === sheetIdOf(cur) && $("#slsel").value !== "__paste"; };
+    $("#slset").onclick = async () => {
+      const u = pickUrl(); if (!sheetIdOf(u)) { $("#slst").textContent = "That isn't a Google Sheets link"; return; }
+      $("#slst").textContent = "Reading shotlist…";
+      try { const res = await readShotlistCached(u, true); const title = list.find(f => sheetIdOf(f.url) === sheetIdOf(u))?.name || res.tab;
+        await updateDoc(doc(db, "shoots", id), {shotlist: {url: u, title}}); S.shotlist = {url: u, title};
+        const r = await syncShoot(id, true); toast(`Linked. ${r.days} day(s) updated`); shootView(id);
+      } catch (er) { $("#slst").textContent = er.message; }
+    };
+    if ($("#slsync")) $("#slsync").onclick = async () => { $("#slst").textContent = "Syncing…"; try { const r = await syncShoot(id, true); $("#slst").textContent = `Synced, ${r.days} day(s) updated`; } catch (er) { $("#slst").textContent = er.message; } };
+  };
+  slp().catch(er => { $("#slp").innerHTML = `<p class="hint">${esc(er.message)}</p>`; });
+  if (S.shotlist?.url && (!S.shotSynced || Date.now() - S.shotSynced.toMillis() > 120e3)) syncShoot(id).catch(() => {});
   $("#nd").onclick = () => make(null);
   if ($("#dup")) $("#dup").onclick = () => make(days[days.length - 1]);
   $("#ss").onclick = async () => { await updateDoc(doc(db, "shoots", id), {name: $("#sn").value.trim() || S.name, client: $("#sc").value.trim()}); toast("Saved"); shootView(id); };
@@ -359,6 +439,9 @@ async function dayView(id) {
   ["schedule", "locations", "crew"].forEach(k => D[k] = D[k] || []);
   D.meeting = D.meeting || {}; D.weather = D.weather || {}; D.producer = D.producer || {}; D.shots = D.shots || {url: "", items: []};
   let published = !!meta.published;
+  const shoot = meta.shootId ? (await getDoc(doc(db, "shoots", meta.shootId))).data() : null;
+  const srcUrl = () => D.shots.own ? D.shots.url : (shoot?.shotlist?.url || "");
+  let resync = async () => {};
   dirty = false;
   loadContacts().catch(() => {});
 
@@ -461,11 +544,11 @@ async function dayView(id) {
       <h2>Schedule</h2>${rowsHtml()}
       <h2>Locations</h2>${locHtml()}
       <h2>Crew &amp; talent</h2>${crewHtml()}
-      <h2>Shotlist</h2><div class="panel">
-        <label>Shotlist Google Sheet link<input data-k="shots.url" id="shu" value="${esc(D.shots.url)}" placeholder="https://docs.google.com/spreadsheets/d/..."></label>
-        <div class="bar"><button class="btn ghost small" id="shi">Load shots</button><span class="found" id="sht">${D.shots.items.length ? esc(D.shots.items.length + " shots on this day") : ""}</span></div>
-        <div id="shc"></div>
-        <p class="hint">Pick which chapters or locations are shot today. Crew see them as cards, plus a button to open the full sheet. Share the sheet as "anyone with the link can view" so crew can open it.</p></div>
+      <h2>Shotlist</h2><div class="panel" id="dsp">
+        <div class="linked"><b>${esc(D.shots.own ? (D.shots.tab || "This day's own sheet") : (shoot?.shotlist?.title || "No shotlist linked"))}</b><small>${D.shots.url ? `${D.shots.items.length} shots today · ${D.shots.own ? "own sheet for this day" : "from the shoot"} · synced ${ago(D.shots.synced)}` : "Link a shotlist on the shoot page, or pick one just for this day below."}</small>${D.shots.url ? `<a href="${esc(D.shots.url)}" target="_blank" rel="noopener">Open</a>` : ""}</div>
+        <div class="bar"><button class="btn small" id="dsync" ${D.shots.url ? "" : "hidden"}>Sync now</button><button class="btn ghost small" id="dgrp" ${D.shots.url ? "" : "hidden"}>Choose ${D.shots.groups?.length ? "(manual)" : "(auto)"} slots</button><button class="btn ghost small" id="down">${D.shots.own ? "Use the shoot's shotlist" : "Use a different sheet for this day"}</button><span class="found" id="sht"></span></div>
+        <div id="dsx"></div><div id="shc"></div>
+        <p class="hint">Shots for ${esc(D.day || "this day")} come in automatically from slots that mention it. Crew tap a shot to open its row in Sheets.</p></div>
       <h2>Notes</h2><div class="panel"><textarea data-k="notes" placeholder="Dress code, parking, what to bring">${esc(D.notes)}</textarea>
         <div class="bar">${NOTES.map((n, k) => `<button type="button" class="btn ghost small" data-note="${k}">+ ${esc(n.split(".")[0])}</button>`).join("")}</div></div>
       <h2>Safety</h2><div class="panel"><div class="grid">
@@ -563,24 +646,29 @@ async function dayView(id) {
       try { const list = await placeSearch("hospital", n, "amenity:hospital"); inp.focus(); showSug(inp, list, r => applyGeo(inp, r)); if (!list.length) toast("No hospitals found nearby"); } catch { toast("Search failed"); }
     };
     view.onfocusout = e => { if (e.target.dataset?.geo || e.target.dataset?.sug) setTimeout(() => { if (!view.querySelector(".sug")?.contains(document.activeElement)) closeSug(); }, 150); };
-    $("#shi").onclick = async () => {
-      const u = $("#shu").value.trim(); if (!u) return $("#shu").focus();
-      $("#sht").textContent = "Reading shotlist";
-      try {
-        const {items, bySlot, tab, openUrl, rowUrl} = await readShotlist(u);
-        D.shots.openUrl = openUrl; D.shots.rowUrl = rowUrl;
-        const key = i => (bySlot ? i.slot : i.chapter) || "Shots";
-        const chaps = [...new Set(items.map(key))];
-        const dayKey = (D.day || "").toLowerCase().replace(/\s+/g, "");
-        const pre = new Set(D.shots.items.map(i => i.n));
-        $("#shc").innerHTML = `<div class="rows">${chaps.map((ch, k) => { const n = items.filter(i => key(i) === ch).length; const auto = items.some(i => key(i) === ch && (pre.has(i.n) || (dayKey && String(i.slot).toLowerCase().replace(/\s+/g, "").includes(dayKey)))); return `<label class="toggle"><input type="checkbox" data-ch="${k}" ${auto ? "checked" : ""}> ${esc(ch)} <span class="hint">(${n})</span></label>`; }).join("")}</div><div class="bar"><button class="btn small" id="shok">Use these on this day</button></div>`;
-        $("#sht").textContent = `${items.length} shots found on "${tab}". Pick ${bySlot ? "the slots" : "the locations"} for this day:`;
-        $("#shok").onclick = () => {
-          const pick = new Set([...view.querySelectorAll("[data-ch]:checked")].map(x => chaps[+x.dataset.ch]));
-          D.shots.items = items.filter(i => pick.has(key(i)));
-          $("#shc").innerHTML = ""; $("#sht").textContent = D.shots.items.length + " shots on this day" + (D.shots.items.some(i => i.img) ? ", " + D.shots.items.filter(i => i.img).length + " with images" : ""); mark();
-        };
-      } catch (er) { $("#sht").textContent = er.message || "Couldn't read that sheet"; }
+    resync = async (force, quiet) => {
+      const u = srcUrl(); if (!u) return;
+      if (!quiet) $("#sht").textContent = "Syncing…";
+      try { const res = await readShotlistCached(u, force); const before = JSON.stringify(D.shots.items); const n = applyShots(D, res, u);
+        if (JSON.stringify(D.shots.items) !== before) { mark(); }
+        if (!quiet || JSON.stringify(D.shots.items) !== before) { const y = scrollY; draw(); scrollTo(0, y); $("#sht").textContent = n ? `${n} shots for ${D.day || "today"}` : `No slots mention "${D.day}". Choose slots to pick them by hand.`; if (dirty) $("#st").textContent = "Unsaved changes"; }
+      } catch (er) { $("#sht").textContent = er.message; }
+    };
+    $("#dsync").onclick = () => resync(true);
+    $("#dgrp").onclick = async () => {
+      const res = await readShotlistCached(srcUrl()).catch(er => { $("#sht").textContent = er.message; });
+      if (!res) return;
+      const keys = [...new Set(res.items.map(i => shotKey(res, i)))], cur = new Set(shotsForDay(res, D).map(i => shotKey(res, i)));
+      $("#shc").innerHTML = `<div class="rows">${keys.map((k, n) => `<label class="toggle"><input type="checkbox" data-ch="${n}" ${cur.has(k) ? "checked" : ""}> ${esc(k)} <span class="hint">(${res.items.filter(i => shotKey(res, i) === k).length})</span></label>`).join("")}</div>
+        <div class="bar"><button class="btn small" id="shok">Use these</button><button class="btn ghost small" id="shauto">Back to automatic</button></div>`;
+      $("#shok").onclick = () => { D.shots.groups = [...view.querySelectorAll("[data-ch]:checked")].map(x => keys[+x.dataset.ch]); applyShots(D, res, srcUrl()); mark(); redraw(); };
+      $("#shauto").onclick = () => { D.shots.groups = null; applyShots(D, res, srcUrl()); mark(); redraw(); };
+    };
+    $("#down").onclick = async () => {
+      if (D.shots.own) { D.shots.own = false; D.shots.groups = null; D.shots.url = shoot?.shotlist?.url || ""; mark(); await resync(true); return redraw(); }
+      $("#dsx").innerHTML = `<label>Sheet for this day only${sheetSelect("dsel", "", await listSheets())}</label><label id="dpw" hidden>Google Sheets link<input id="durl"></label><div class="bar"><button class="btn small" id="duse">Use it</button></div>`;
+      $("#dsel").onchange = () => { $("#dpw").hidden = $("#dsel").value !== "__paste"; };
+      $("#duse").onclick = async () => { const u = $("#dsel").value === "__paste" ? $("#durl").value.trim() : $("#dsel").value; if (!sheetIdOf(u)) return; D.shots.own = true; D.shots.url = u; D.shots.groups = null; mark(); await resync(true); redraw(); };
     };
     $("#pk-open").onclick = openPicker;
     $("#nw-cx").onclick = () => { $("#nwp").hidden = true; };
@@ -608,6 +696,8 @@ async function dayView(id) {
     $("#sv").disabled = false;
   }
   draw();
+  resync(false, true);
+  clearInterval(dayView.iv); dayView.iv = setInterval(() => { if (location.hash === "#day-" + id) resync(true, true); else clearInterval(dayView.iv); }, 5 * 60e3);
 }
 
 /* ---------- send ---------- */
