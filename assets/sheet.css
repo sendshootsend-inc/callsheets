@@ -2,7 +2,7 @@
 :root{
   color-scheme:dark light;
   --bg:#0A0D10;--card:#14171D;--fill:#1C2027;--line:#2A2F38;--ink:#EFEDEA;--mut:#959DAA;--ter:#5E6672;--slate:#5E6B85;
-  --sage:#8BC6A0;--amber:#E2BB71;--blue:#85AED3;--coral:#E39B86;
+  --sage:#8BC6A0;--amber:#E2BB71;--blue:#85AED3;--coral:#E39B86;--mauve:#AEA2DB;--slate-a:#9AA8C4;
   --bar:rgba(10,13,16,.72);--press:rgba(255,255,255,.06);--hero-ink:#0A0D10;
   --r:22px;--ease:cubic-bezier(.32,.72,0,1);
   --sys:-apple-system,BlinkMacSystemFont,"SF Pro Text","Hanken Grotesk",system-ui,sans-serif;
@@ -10,7 +10,7 @@
 }
 @media (prefers-color-scheme:light){:root{
   --bg:#F2F1EE;--card:#FFFFFF;--fill:#ECEAE6;--line:#DEDBD5;--ink:#0A0D10;--mut:#5F6670;--ter:#9AA0A8;--slate:#5E6B85;
-  --sage:#2F7148;--amber:#8A5F0E;--blue:#2E5D8A;--coral:#A5432C;
+  --sage:#2F7148;--amber:#8A5F0E;--blue:#2E5D8A;--coral:#A5432C;--mauve:#5E4FA0;--slate-a:#4A5878;
   --bar:rgba(242,241,238,.72);--press:rgba(0,0,0,.05);--hero-ink:#EFEDEA;
 }}
 @media (prefers-contrast:more){:root{--mut:#C3C9D2;--line:#4A505A}}
@@ -51,6 +51,7 @@ h1{font-family:var(--brand);font-size:2.125rem;line-height:1.1;margin:0 0 4px;fo
 .hero{background:var(--ink);color:var(--hero-ink);border-radius:32px;padding:20px 18px 18px;display:grid;gap:16px}
 .lab{font-size:.8125rem;font-weight:600;opacity:.62;display:flex;justify-content:space-between;gap:8px}
 .lab em{font-style:normal;font-weight:700;opacity:1}
+.lab em:not(:empty){background:var(--hero-ink);color:var(--ink);padding:3px 10px;border-radius:99px;font-size:.75rem;margin-top:-3px}
 .call{font-family:var(--brand);font-size:4.75rem;line-height:.92;font-weight:800;letter-spacing:-.035em;font-variant-numeric:tabular-nums;margin-top:4px}
 .meet{border-top:.5px solid color-mix(in srgb,var(--hero-ink) 18%,transparent);padding-top:14px;display:grid;gap:12px}
 .meet b{font-weight:600;font-size:1.0625rem;line-height:1.3;display:block;margin-top:2px}
@@ -58,6 +59,20 @@ h1{font-family:var(--brand);font-size:2.125rem;line-height:1.1;margin:0 0 4px;fo
   transition:transform .15s var(--ease),opacity .15s}
 .btn:active{transform:scale(.97);opacity:.85}
 
+/* colour hierarchy: ink hero > section accent (header glyph, tiles, tap hints) > neutral content.
+   One accent per section, so colour tells you where you are; status colours live only in pills. */
+.blk{--a:var(--blue)}
+.hd{display:flex;align-items:center;gap:10px}
+.gl{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:color-mix(in srgb,var(--a) 18%,transparent);color:var(--a);flex:none}
+.gl svg{width:17px;height:17px;stroke-width:2}
+.blk h2 small{color:color-mix(in srgb,var(--a) 85%,var(--mut))}
+.blk .tile{background:color-mix(in srgb,var(--a) 18%,transparent);color:var(--a)}
+.blk .tile.solid{background:var(--a);color:var(--bg)}
+.blk .chev{color:color-mix(in srgb,var(--a) 55%,var(--ter))}
+.blk .row svg.i:last-child{color:var(--a)}
+.blk .av{background:color-mix(in srgb,var(--a) 22%,var(--card));color:var(--a)}
+.blk .btn.full{color:var(--a)}
+.blk .chap{color:var(--a)}
 /* section headers */
 h2{font-size:1.375rem;line-height:1.2;margin:32px 4px 10px;font-weight:700;letter-spacing:-.01em;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 h2 small{font-size:.875rem;color:var(--mut);font-weight:400;letter-spacing:0}
@@ -86,8 +101,8 @@ button.row:disabled{cursor:default}
 /* schedule with live now marker */
 .sched .row{--sep:82px}
 .sched .row.past{opacity:.45}
-.sched .row.now{background:color-mix(in srgb,var(--sage) 10%,transparent)}
-.sched .row.now .t{color:var(--sage)}
+.sched .row.now{background:color-mix(in srgb,var(--a) 12%,transparent)}
+.sched .row.now .t{color:var(--a)}
 .now-tag{font-size:.6875rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--bg);background:var(--sage);border-radius:6px;padding:2px 6px;flex:none}
 
 /* crew */
@@ -137,7 +152,7 @@ button.row:disabled{cursor:default}
 .lb.on img{transform:none}
 .lb p{margin:0;color:#EFEDEA;font-size:.9375rem;text-align:center}
 .lb button{position:absolute;top:calc(env(safe-area-inset-top) + 10px);right:14px;color:#85AED3;font-size:1.0625rem;font-weight:600;min-height:44px;padding:0 8px}
-.tags{color:var(--blue)!important;font-size:.8125rem!important}
+.tags{color:var(--mut)!important;font-size:.8125rem!important;font-weight:500}
 .btn.full{background:var(--card);color:var(--blue);margin-top:12px;border-radius:var(--r)}
 
 .note{background:var(--card);border-radius:var(--r);padding:14px 16px;white-space:pre-line;line-height:1.45}
