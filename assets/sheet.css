@@ -134,6 +134,9 @@ footer{margin-top:32px;color:var(--mut);font-size:.875rem;text-align:center;line
 footer b{color:var(--ink);font-weight:600}
 footer p{margin:0 0 12px}
 
+/* offline notice */
+.offline{display:flex;align-items:center;gap:8px;margin:0 0 14px;padding:10px 14px;border-radius:14px;background:color-mix(in srgb,var(--amber) 14%,transparent);color:var(--amber);font-size:.875rem;font-weight:600}
+.offline span{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
 /* loading / error */
 .state{min-height:60vh;display:grid;place-items:center;text-align:center;color:var(--mut)}
 .state b{display:block;color:var(--ink);font-size:1.25rem;margin-bottom:6px}

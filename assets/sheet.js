@@ -207,18 +207,24 @@ window.CallSheet = (() => {
     if (!hasDate || away < 0 || away > 15) return fallback(away < 0 ? "This shoot day has passed" : "Live forecast appears 16 days before the shoot");
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${+W.lat}&longitude=${+W.lon}&timezone=${enc(tz)}&start_date=${S.date}&end_date=${S.date}&wind_speed_unit=mph`
       + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max&hourly=temperature_2m,precipitation_probability,weather_code";
-    const timer = setTimeout(() => fallback("Couldn't load the live forecast"), 10000);
-    fetch(url).then(r => r.json()).then(j => {
-      clearTimeout(timer);
+    const wk = "wx:" + url;
+    const offline = () => { try { const c = JSON.parse(localStorage.getItem(wk) || "null"); if (c) return show(c.j, "saved " + new Date(c.at).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"})); } catch {} fallback("Couldn't load the live forecast"); };
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 10000);
+    const show = (j, tag) => {
       const d = j.daily;
       q("t").textContent = Math.round(d.temperature_2m_max[0]) + "°";
+      q("t").previousElementSibling?.remove();
       const [ic, col] = wxIcon(d.weather_code[0]); q("t").insertAdjacentHTML("beforebegin", `<span style="color:${col};font-size:2.6rem;display:flex">${I(ic)}</span>`);
       q("s").textContent = WMO[d.weather_code[0]] || "Mixed";
-      q("x").textContent = `Low ${Math.round(d.temperature_2m_min[0])}° · Rain ${d.precipitation_probability_max[0]}% · Wind ${Math.round(d.wind_speed_10m_max[0])} mph · live`;
+      q("x").textContent = `Low ${Math.round(d.temperature_2m_min[0])}° · Rain ${d.precipitation_probability_max[0]}% · Wind ${Math.round(d.wind_speed_10m_max[0])} mph · ${tag}`;
       const h = j.hourly, from = Math.max(0, (parseInt(S.call) || 7) - 1), to = Math.min(23, (st ? +hm(st.set).slice(0, 2) : 20));
       q("h").innerHTML = h.time.map((t, i) => [+t.slice(11, 13), i]).filter(([hh]) => hh >= from && hh <= to)
         .map(([hh, i]) => { const [ic, col] = wxIcon(h.weather_code[i]); return `<div class="hr">${String(hh).padStart(2, "0")}<span style="color:${col}">${I(ic)}</span><b>${Math.round(h.temperature_2m[i])}°</b><span>${h.precipitation_probability[i] >= 10 ? h.precipitation_probability[i] + "%" : ""}</span></div>`; }).join("");
-    }).catch(() => { clearTimeout(timer); fallback("Couldn't load the live forecast"); });
+    };
+    fetch(url, {signal: ctl.signal}).then(r => r.ok ? r.json() : Promise.reject()).then(j => {
+      clearTimeout(timer); try { localStorage.setItem(wk, JSON.stringify({j, at: Date.now()})); } catch {}
+      show(j, "live");
+    }).catch(() => { clearTimeout(timer); offline(); });
   }
   return {render, esc, intl, digits};
 })();
