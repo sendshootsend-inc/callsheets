@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex, nofollow">
+<title>TEST · Sheets link check</title>
+<style>body{margin:0;background:#0A0D10;color:#EFEDEA;font:17px/1.4 -apple-system,system-ui,sans-serif;padding:24px 16px}h1{font-size:26px;margin:0 0 6px}p{color:#959DAA;margin:0 0 20px}
+a{display:block;background:#14171D;border-radius:16px;padding:16px;margin:0 0 12px;color:#EFEDEA;text-decoration:none}a b{display:block;font-size:20px;color:#85AED3}a small{color:#959DAA}</style></head>
+<body><h1>Which one opens 📱 On set?</h1><p>Tap each, then come back. Each should open the TEST Shotlist on the On set tab, shot 2.</p>
+<a id="a" href="https://docs.google.com/spreadsheets/d/1WqQSV2MnhaUbIMFvJuiLTeEBKI723ug_RbSwSGkUALk/edit?gid=555#gid=555&range=A3"><b>A</b><small>Normal link, tab in the address (Sheets app)</small></a>
+<a id="b" href="googlesheets://docs.google.com/spreadsheets/d/1WqQSV2MnhaUbIMFvJuiLTeEBKI723ug_RbSwSGkUALk/edit?gid=555#gid=555&range=A3"><b>B</b><small>App link, tab in the address (Sheets app)</small></a>
+<a id="c" href="#" data-u="https://docs.google.com/spreadsheets/d/1WqQSV2MnhaUbIMFvJuiLTeEBKI723ug_RbSwSGkUALk/edit?gid=555#gid=555&range=A3"><b>C</b><small>Opens in Safari instead of the app (editable)</small></a>
+<a id="d" href="https://docs.google.com/spreadsheets/d/1WqQSV2MnhaUbIMFvJuiLTeEBKI723ug_RbSwSGkUALk/htmlview?gid=555#gid=555" target="_blank" rel="noopener"><b>D</b><small>Read-only web view of On set (always Safari)</small></a>
+<script>document.getElementById("c").onclick=e=>{e.preventDefault();location.href=e.currentTarget.dataset.u;};</script>
+</body></html>
