@@ -26,19 +26,52 @@ window.CallSheet = (() => {
   }
   const WMO = {0:"Clear",1:"Mostly clear",2:"Partly cloudy",3:"Overcast",45:"Fog",48:"Fog",51:"Light drizzle",53:"Drizzle",55:"Heavy drizzle",61:"Light rain",63:"Rain",65:"Heavy rain",66:"Freezing rain",67:"Freezing rain",71:"Light snow",73:"Snow",75:"Heavy snow",80:"Showers",81:"Showers",82:"Heavy showers",95:"Thunderstorms",96:"Thunderstorms",99:"Thunderstorms"};
 
+  /* ---- icons (SF Symbols style, drawn inline) ---- */
+  const P = {
+    chev: '<path d="M1.5 1.5 6.5 7l-5 5.5"/>',
+    pin: '<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.3"/>',
+    phone: '<path d="M6.6 3.5h2.6l1.4 4-2 1.4a11 11 0 0 0 6.5 6.5l1.4-2 4 1.4v2.6a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2Z"/>',
+    chat: '<path d="M4 18.5 5.2 15A7.6 7.6 0 1 1 8.6 18l-4.6.5Z"/>',
+    sms: '<path d="M4 5.5h16v10H9l-5 4v-14Z"/>',
+    copy: '<rect x="8" y="8" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2"/>',
+    map: '<path d="M9 4.5 3.5 6.5v13L9 17.5l6 2 5.5-2v-13L15 6.5l-6-2Z"/><path d="M9 4.5v13M15 6.5v13"/>',
+    car: '<path d="M5 16.5V12l2-5h10l2 5v4.5M3.5 12h17M7 16.5v2M17 16.5v2"/><circle cx="7.5" cy="14" r=".6"/><circle cx="16.5" cy="14" r=".6"/>',
+    globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/>',
+    search: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>',
+    cross: '<path d="M9.5 4h5v5.5H20v5h-5.5V20h-5v-5.5H4v-5h5.5Z"/>',
+    sos: '<path d="M12 4.5 21 19.5H3Z"/><path d="M12 10v4.2M12 16.8v.2"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    grid: '<rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 10h16M4 15h16M10 4v16"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+    cloud: '<path d="M7 18.5a4.5 4.5 0 0 1-.4-9 6 6 0 0 1 11.4 2A3.5 3.5 0 0 1 17.5 18.5Z"/>',
+    pcloud: '<path d="M8.5 6.5a3.5 3.5 0 0 1 5.8 1.4"/><path d="M5 9.5h0M9 2.5v1.2M3.5 6.5h1.2"/><path d="M8 20a4 4 0 0 1-.3-8 5.3 5.3 0 0 1 10.1 1.8A3.2 3.2 0 0 1 17.3 20Z"/>',
+    rain: '<path d="M7 15a4.5 4.5 0 0 1-.4-9 6 6 0 0 1 11.4 2A3.5 3.5 0 0 1 17.5 15Z"/><path d="m8.5 17.5-1 3M12.5 17.5l-1 3M16.5 17.5l-1 3"/>',
+    fog: '<path d="M7 12.5a4.5 4.5 0 0 1-.4-9 6 6 0 0 1 11.4 2"/><path d="M4 15.5h16M6 19h12"/>',
+    snow: '<path d="M7 14a4.5 4.5 0 0 1-.4-9 6 6 0 0 1 11.4 2A3.5 3.5 0 0 1 17.5 14Z"/><path d="M8.5 18h0M12 20h0M15.5 18h0"/>',
+    storm: '<path d="M7 14a4.5 4.5 0 0 1-.4-9 6 6 0 0 1 11.4 2A3.5 3.5 0 0 1 17.5 14Z"/><path d="m12.5 14-2 3.5h3l-2 3.5"/>'
+  };
+  const I = (k, c = "i") => k === "chev" ? `<svg class="chev" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P.chev}</svg>` : `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${P[k]}</svg>`;
+  const wxIcon = c => c === 0 || c === 1 ? ["sun", "var(--amber)"] : c === 2 ? ["pcloud", "var(--mut)"] : c === 3 ? ["cloud", "var(--mut)"] : c === 45 || c === 48 ? ["fog", "var(--mut)"] : c >= 95 ? ["storm", "var(--amber)"] : c >= 71 && c <= 77 ? ["snow", "var(--ink)"] : ["rain", "var(--blue)"];
+
   /* ---- action sheet (one per page) ---- */
   let veil, lastFocus;
   function ensureSheet() {
     veil = document.getElementById("veil");
     if (!veil || veil.dataset.wired) return;
     veil.dataset.wired = "1";
+    veil.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="shh"><div class="grp"><header><h3 id="shh"></h3><p id="shp"></p></header><div class="acts" id="acts"></div></div><button type="button" class="cancel" data-close>Cancel</button></div>`;
     veil.addEventListener("click", e => {
       if (e.target === veil || e.target.closest("[data-close]")) return closeSheet();
       const c = e.target.closest("[data-copy]");
-      if (c) navigator.clipboard?.writeText(c.dataset.copy).then(() => { c.querySelector("span").textContent = "Copied"; }).catch(() => { c.querySelector("span").textContent = c.dataset.copy; });
-      else if (e.target.closest("a")) setTimeout(closeSheet, 300);
+      if (c) { const l = c.querySelector("b"); navigator.clipboard?.writeText(c.dataset.copy).then(() => { l.textContent = "Copied"; setTimeout(closeSheet, 700); }).catch(() => { l.textContent = c.dataset.copy; }); }
+      else if (e.target.closest("a")) setTimeout(closeSheet, 350);
     });
     document.addEventListener("keydown", e => { if (e.key === "Escape" && veil.classList.contains("on")) closeSheet(); });
+    /* swipe down to dismiss */
+    const sh = veil.querySelector(".sheet"); let y0 = null, dy = 0;
+    sh.addEventListener("touchstart", e => { y0 = e.touches[0].clientY; dy = 0; }, {passive: true});
+    sh.addEventListener("touchmove", e => { if (y0 == null) return; dy = Math.max(0, e.touches[0].clientY - y0); if (dy > 4) { veil.classList.add("dragging"); sh.style.setProperty("--drag", dy + "px"); } }, {passive: true});
+    sh.addEventListener("touchend", () => { veil.classList.remove("dragging"); sh.style.removeProperty("--drag"); if (dy > 90) closeSheet(); y0 = null; });
   }
   function openSheet(title, sub, acts) {
     ensureSheet(); lastFocus = document.activeElement;
@@ -46,28 +79,28 @@ window.CallSheet = (() => {
     document.getElementById("shp").textContent = sub || "";
     const box = document.getElementById("acts");
     box.innerHTML = acts.map(a => a.copy
-      ? `<button type="button" data-copy="${esc(a.copy)}">${esc(a.label)}<span>${esc(a.hint || "")}</span></button>`
-      : `<a href="${esc(a.href)}" target="_blank" rel="noopener">${esc(a.label)}<span>${esc(a.hint || "")}</span></a>`).join("")
-      + `<button type="button" class="x" data-close>Close</button>`;
+      ? `<button type="button" data-copy="${esc(a.copy)}">${I(a.icon || "copy")}<b style="font-weight:400">${esc(a.label)}</b></button>`
+      : `<a href="${esc(a.href)}" ${/^(tel|sms):/.test(a.href) ? "" : 'target="_blank" rel="noopener"'}>${I(a.icon || "map")}<b style="font-weight:400">${esc(a.label)}</b></a>`).join("");
+    document.documentElement.classList.add("lock");
     veil.classList.add("on"); veil.setAttribute("aria-hidden", "false");
-    box.querySelector("a,button").focus();
+    box.querySelector("a,button").focus({preventScroll: true});
   }
-  function closeSheet() { veil.classList.remove("on"); veil.setAttribute("aria-hidden", "true"); lastFocus?.focus(); }
+  function closeSheet() { veil.classList.remove("on"); veil.setAttribute("aria-hidden", "true"); document.documentElement.classList.remove("lock"); lastFocus?.focus({preventScroll: true}); }
   const hasLL = o => o && o.lat !== "" && o.lat != null && isFinite(+o.lat) && isFinite(+o.lon);
   const mapActs = (addr, name, link, o) => {
     const ll = hasLL(o) ? `${+o.lat},${+o.lon}` : "";
     return [
-    {label: "Google Maps", hint: "Directions", href: "https://www.google.com/maps/dir/?api=1&destination=" + enc(ll || addr)},
-    {label: "Apple Maps", hint: "Directions", href: "https://maps.apple.com/?daddr=" + enc(ll || addr) + (ll ? "&q=" + enc(name || addr) : "")},
-    {label: "Waze", hint: "Drive", href: ll ? "https://waze.com/ul?ll=" + enc(ll) + "&navigate=yes" : "https://waze.com/ul?q=" + enc(addr) + "&navigate=yes"},
-    safeUrl(link) ? {label: "Location website", hint: "Open", href: safeUrl(link)}
-                  : {label: "Look it up", hint: "Google search", href: "https://www.google.com/search?q=" + enc(name + " " + addr)},
+    {label: "Google Maps", icon: "map", href: "https://www.google.com/maps/dir/?api=1&destination=" + enc(ll || addr)},
+    {label: "Apple Maps", icon: "pin", href: "https://maps.apple.com/?daddr=" + enc(ll || addr) + (ll ? "&q=" + enc(name || addr) : "")},
+    {label: "Waze", icon: "car", href: ll ? "https://waze.com/ul?ll=" + enc(ll) + "&navigate=yes" : "https://waze.com/ul?q=" + enc(addr) + "&navigate=yes"},
+    safeUrl(link) ? {label: "Location website", icon: "globe", href: safeUrl(link)}
+                  : {label: "Look it up", icon: "search", href: "https://www.google.com/search?q=" + enc(name + " " + addr)},
     {label: "Copy address", hint: "", copy: ll && /^Pin /.test(addr) ? ll : addr}
   ];};
   const personActs = phone => [
-    {label: "Call", hint: phone, href: "tel:" + digits(phone)},
-    {label: "WhatsApp", hint: "Message", href: "https://wa.me/" + intl(phone)},
-    {label: "Text", hint: "SMS", href: "sms:" + digits(phone)},
+    {label: "Call", icon: "phone", href: "tel:" + digits(phone)},
+    {label: "WhatsApp", icon: "chat", href: "https://wa.me/" + intl(phone)},
+    {label: "Message", icon: "sms", href: "sms:" + digits(phone)},
     {label: "Copy number", hint: "", copy: phone}
   ];
 
@@ -92,39 +125,71 @@ window.CallSheet = (() => {
     if (S.breakfast) chips.push(["Breakfast", S.breakfast]);
     if (S.wrap) chips.push(["Est. wrap", S.wrap]);
 
+    /* where are we in the day (in the shoot's time zone) */
+    const wall = new Intl.DateTimeFormat("en-CA", {timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+    const nowParts = () => { const o = {}; wall.formatToParts(new Date()).forEach(x => o[x.type] = x.value); return {date: `${o.year}-${o.month}-${o.day}`, min: +o.hour * 60 + +o.minute}; };
+    const toMin = t => { const m = String(t || "").match(/(\d{1,2})[:.h](\d{2})/); return m ? +m[1] * 60 + +m[2] : null; };
+    const rel = () => {
+      if (!hasDate) return "";
+      const n = nowParts(), days = Math.round((Date.UTC(Y, M - 1, D) - Date.UTC(...n.date.split("-").map((v, i) => i === 1 ? v - 1 : +v))) / dayMs);
+      if (days > 1) return `In ${days} days`;
+      if (days === 1) return "Tomorrow";
+      if (days < 0) return "Wrapped";
+      const c = toMin(S.call); if (c == null) return "Today";
+      const d = c - n.min; if (d <= 0) return "Today";
+      return `Today · in ${d >= 60 ? Math.floor(d / 60) + " h " : ""}${d % 60} min`;
+    };
+    const tel = (S.emergency || "999").match(/\d{3}/)?.[0] || "999";
+    const tile = (k, bg) => `<span class="tile" style="background:${bg}">${I(k)}</span>`;
+    const locBg = {ok: "#4E8F67", wb: "#A9852F", no: "#A65A47", tbc: "#5E6B85"};
+
     root.innerHTML = `
-      <h1>${esc(S.title)}</h1>
+      <h1 id="ttl">${esc(S.title)}</h1>
       <p class="date">${esc([S.day, hasDate ? noon.toLocaleDateString("en-GB", {weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC"}) : ""].filter(Boolean).join(" · "))}</p>
-      <section class="hero">
-        <div><div class="lab">General call</div><div class="call">${esc(S.call || "TBC")}</div></div>
-        ${S.meeting.address ? `<div class="meet"><div class="lab">${esc(S.meeting.name || "Meeting point")}</div><b>${esc(S.meeting.address)}</b><button class="btn" data-act="meet" type="button">Get directions</button></div>` : ""}
+      <section class="hero" aria-label="Call time">
+        <div><div class="lab"><span>General call</span><em data-rel>${esc(rel())}</em></div><div class="call">${esc(S.call || "TBC")}</div></div>
+        ${S.meeting.address ? `<div class="meet"><div><div class="lab">${esc(S.meeting.name || "Meeting point")}</div><b>${esc(S.meeting.address)}</b></div><button class="btn" data-act="meet" type="button">${I("pin")}Get directions</button></div>` : ""}
       </section>
       ${(W.place || chips.length) ? `<h2>Weather <small>${esc(W.place || "")}</small></h2>
       <section class="wx">
-        ${W.place ? `<div class="wxtop"><div class="wxt" data-wx="t">–</div><div class="wxd"><b data-wx="s">${hasGeo ? "Loading forecast" : esc(W.fallback || "Forecast to follow")}</b><small data-wx="x"></small></div></div><div class="hours" data-wx="h"></div>` : ""}
+        ${W.place ? `<div class="wxtop"><div class="wxt" data-wx="t"><span class="sk"></span></div><div class="wxd"><b data-wx="s">${hasGeo ? "Loading forecast" : esc(W.fallback || "Forecast to follow")}</b><small data-wx="x"></small></div></div><div class="hours" data-wx="h"></div>` : ""}
         ${chips.length ? `<div class="sun">${chips.map(([k, v, g]) => `<div class="chip${g ? " gold" : ""}"><small>${esc(k)}</small><strong>${esc(v)}</strong></div>`).join("")}</div>` : ""}
-        ${W.place ? `<div class="links">${[["Met Office", "https://www.google.com/search?q=" + enc("Met Office forecast " + W.place)], ["AccuWeather", "https://www.accuweather.com/en/search-locations?query=" + enc(W.place)], ["Tides", "https://www.google.com/search?q=" + enc("tide times " + W.place)]].map(([t, h]) => `<a href="${h}" target="_blank" rel="noopener">${t} ›</a>`).join("")}</div>` : ""}
+        ${W.place ? `<div class="links">${[["Met Office", "https://www.google.com/search?q=" + enc("Met Office forecast " + W.place)], ["AccuWeather", "https://www.accuweather.com/en/search-locations?query=" + enc(W.place)], ["Tides", "https://www.google.com/search?q=" + enc("tide times " + W.place)]].map(([t, h]) => `<a href="${h}" target="_blank" rel="noopener">${t}</a>`).join("")}</div>` : ""}
       </section>` : ""}
-      ${S.schedule.length ? `<h2>Today</h2><div class="card">${S.schedule.map(r => `<div class="row"><div class="t">${esc(r.t)}</div><div class="main"><b>${esc(r.what)}</b>${r.where ? `<small>${esc(r.where)}</small>` : ""}</div></div>`).join("")}</div>` : ""}
-      ${S.locations.length ? `<h2>Locations <small>Tap for maps</small></h2><div class="card">${S.locations.map((l, i) => `<button type="button" class="row" data-loc="${i}"><div class="main"><b>${esc(l.name)}</b><small>${esc(l.address || "Address to follow")}</small></div>${l.status ? `<span class="pill ${cls[l.status] || "tbc"}">${esc(l.status)}</span>` : ""}<span class="chev" aria-hidden="true">›</span></button>`).join("")}</div>` : ""}
-      ${(S.shots?.items?.length || safeUrl(S.shots?.url)) ? `<h2>Shots today <small>${S.shots.items?.length ? S.shots.items.length + " shots" : ""}</small></h2>
-        ${groupShots(S.shots.items || []).map(([ch, list]) => `<div class="card shots">${ch ? `<div class="chap">${esc(ch)}</div>` : ""}${list.map(i => `<div class="row"><span class="num${i.done ? " done" : ""}">${i.done ? "✓" : esc(i.n)}</span><div class="main"><b>${esc(i.product || i.action || "Shot " + i.n)}</b>${i.product && i.action ? `<small>${esc(i.action)}</small>` : ""}${(i.framing || i.type) ? `<small class="tags">${esc([i.framing, i.type].filter(Boolean).join(" · "))}</small>` : ""}</div></div>`).join("")}</div>`).join("")}
-        ${safeUrl(S.shots.openUrl || S.shots.url) ? `<a class="btn full" data-sheet href="${esc(safeUrl(S.shots.openUrl || S.shots.url))}" target="_blank" rel="noopener">Open full shotlist</a>` : ""}` : ""}
-      ${S.crew.length ? `<h2>Crew &amp; talent <small>Tap to call</small></h2><div class="card">${S.crew.map((p, i) => `<button type="button" class="row" data-p="${i}" ${p.phone ? "" : "disabled"}><span class="av" aria-hidden="true">${esc(initials(p.name))}</span><div class="main"><b>${esc(p.name)}</b><small>${esc(p.role || "")}${p.phone ? " · " + esc(p.phone) : ""}</small></div><div class="ct">${esc(p.call || S.call || "")}</div></button>`).join("")}</div>` : ""}
-      ${S.notes ? `<h2>Notes</h2><div class="note">${esc(S.notes)}</div>` : ""}
-      <h2>Safety</h2><div class="card safe">
-        ${S.hospital ? `<button type="button" class="row" data-act="hosp"><div class="main"><b>Nearest A&amp;E</b><small>${esc(S.hospital)}</small></div><span class="chev" aria-hidden="true">›</span></button>` : ""}
-        <div class="row"><div class="main"><b>Emergency</b><small>${esc(S.emergency || "999 in the UK, 112 in the EU")}</small></div></div>
-      </div>
-      <footer>${S.producer.name ? `Please confirm you've got this with <b>${esc(S.producer.name)}</b>${S.producer.phone ? " on " + esc(S.producer.phone) : ""}<br><br>` : ""}No posting from set until the campaign is live.${S.updated ? `<br><br>Updated ${esc(new Date(S.updated).toLocaleString("en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: tz}))}` : ""}</footer>`;
+      ${S.schedule.length ? `<h2>Today</h2><section class="card sched">${S.schedule.map((r, i) => `<div class="row" data-si="${i}"><div class="t">${esc(r.t)}</div><div class="main"><b>${esc(r.what)}</b>${r.where ? `<small>${esc(r.where)}</small>` : ""}</div></div>`).join("")}</section>` : ""}
+      ${S.locations.length ? `<h2>Locations <small>Tap for maps</small></h2><section class="card loc">${S.locations.map((l, i) => `<button type="button" class="row" data-loc="${i}">${tile("pin", locBg[cls[l.status] || "tbc"])}<div class="main"><b>${esc(l.name)}</b><small>${esc(l.address || "Address to follow")}</small></div>${l.status ? `<span class="pill ${cls[l.status] || "tbc"}">${esc(l.status)}</span>` : ""}${I("chev")}</button>`).join("")}</section>` : ""}
+      ${(S.shots?.items?.length || safeUrl(S.shots?.url)) ? `<h2>Shots today <small>${S.shots.items?.length ? (S.shots.items.filter(i => i.done).length ? S.shots.items.filter(i => i.done).length + " of " : "") + S.shots.items.length + (S.shots.items.some(i => i.done) ? " done" : " shots") : ""}</small></h2>
+        ${groupShots(S.shots.items || []).map(([ch, list]) => `<section class="card shots">${ch ? `<div class="chap">${esc(ch)}</div>` : ""}${list.map(i => `<div class="row"><span class="num${i.done ? " done" : ""}">${i.done ? I("check") : esc(i.n)}</span><div class="main"><b>${esc(i.product || i.action || "Shot " + i.n)}</b>${i.product && i.action ? `<small>${esc(i.action)}</small>` : ""}${(i.framing || i.type) ? `<small class="tags">${esc([i.framing, i.type].filter(Boolean).join(" · "))}</small>` : ""}</div></div>`).join("")}</section>`).join("")}
+        ${safeUrl(S.shots.openUrl || S.shots.url) ? `<a class="btn full" data-sheet href="${esc(safeUrl(S.shots.openUrl || S.shots.url))}" target="_blank" rel="noopener">${I("grid")}Open full shotlist</a>` : ""}` : ""}
+      ${S.crew.length ? `<h2>Crew &amp; talent <small>Tap to call</small></h2><section class="card crew">${S.crew.map((p, i) => `<button type="button" class="row" data-p="${i}" ${p.phone ? "" : "disabled"}><span class="av" aria-hidden="true">${esc(initials(p.name))}</span><div class="main"><b>${esc(p.name)}</b><small>${esc(p.role || "")}</small></div><div class="ct">${esc(p.call || S.call || "")}</div></button>`).join("")}</section>` : ""}
+      ${S.notes ? `<h2>Notes</h2><section class="note">${esc(S.notes)}</section>` : ""}
+      <h2>Safety</h2><section class="card safe">
+        ${S.hospital ? `<button type="button" class="row" data-act="hosp">${tile("cross", "#B4513B")}<div class="main"><b>Nearest A&amp;E</b><small>${esc(S.hospital)}</small></div>${I("chev")}</button>` : ""}
+        <a class="row" href="tel:${tel}">${tile("sos", "#C2453A")}<div class="main"><b>Emergency</b><small>${esc(S.emergency || "999 in the UK, 112 in the EU")}</small></div>${I("phone")}</a>
+      </section>
+      <footer>${S.producer.name ? `<p>Please confirm you've got this with <b>${esc(S.producer.name)}</b>${S.producer.phone ? ` on <a href="tel:${esc(digits(S.producer.phone))}"><b>${esc(S.producer.phone)}</b></a>` : ""}</p>` : ""}<p>No posting from set until the campaign is live.</p>${S.updated ? `<p>Updated ${esc(new Date(S.updated).toLocaleString("en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: tz}))}</p>` : ""}</footer>`;
+
+    /* compact nav title + live "now" marker */
+    const nav = document.getElementById("navt"); if (nav) nav.textContent = S.title || "";
+    const h1 = root.querySelector("#ttl");
+    if (h1 && "IntersectionObserver" in window) { const ob = new IntersectionObserver(([en]) => document.documentElement.classList.toggle("scrolled", !en.isIntersecting && en.boundingClientRect.top < 0), {rootMargin: "-44px 0px 0px 0px"}); ob.observe(h1); }
+    const tick = () => {
+      const r = root.querySelector("[data-rel]"); if (r) r.textContent = rel();
+      const n = nowParts(); if (n.date !== S.date) return;
+      const rows = [...root.querySelectorAll(".sched .row")], mins = S.schedule.map(x => toMin(x.t));
+      let cur = -1; mins.forEach((m, i) => { if (m != null && m <= n.min) cur = i; });
+      rows.forEach((el, i) => { el.classList.toggle("now", i === cur); el.classList.toggle("past", i < cur); el.querySelector(".now-tag")?.remove(); if (i === cur) el.insertAdjacentHTML("beforeend", '<span class="now-tag">Now</span>'); });
+    };
+    tick(); clearInterval(render.iv); render.iv = setInterval(tick, 30000);
 
     root.onclick = e => {
       const a = e.target.closest("[data-act],[data-loc],[data-p]"); if (!a || a.disabled) return;
+      navigator.vibrate?.(8);
       if (a.dataset.act === "meet") openSheet(S.meeting.name || "Meeting point", S.meeting.address, mapActs(S.meeting.address, S.meeting.name || "", "", S.meeting));
       else if (a.dataset.act === "hosp") openSheet("Nearest A&E", S.hospital, mapActs(S.hospital, "A&E", ""));
       else if (a.dataset.loc != null) {
         const l = S.locations[+a.dataset.loc];
-        openSheet(l.name, l.address || "Exact spot confirmed on the day", (l.address || hasLL(l)) ? mapActs(l.address, l.name, l.link, l) : [{label: "Look it up", hint: "Google search", href: "https://www.google.com/search?q=" + enc(l.name)}]);
+        openSheet(l.name, l.address || "Exact spot confirmed on the day", (l.address || hasLL(l)) ? mapActs(l.address, l.name, l.link, l) : [{label: "Look it up", icon: "search", href: "https://www.google.com/search?q=" + enc(l.name)}]);
       } else if (a.dataset.p != null) {
         const p = S.crew[+a.dataset.p];
         openSheet(p.name, (p.role ? p.role + " · " : "") + p.phone, personActs(p.phone));
@@ -139,17 +204,18 @@ window.CallSheet = (() => {
     const away = Math.round((new Date(Y, M - 1, D) - today) / dayMs);
     if (!hasDate || away < 0 || away > 15) return fallback(away < 0 ? "This shoot day has passed" : "Live forecast appears 16 days before the shoot");
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${+W.lat}&longitude=${+W.lon}&timezone=${enc(tz)}&start_date=${S.date}&end_date=${S.date}&wind_speed_unit=mph`
-      + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max&hourly=temperature_2m,precipitation_probability";
+      + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max&hourly=temperature_2m,precipitation_probability,weather_code";
     const timer = setTimeout(() => fallback("Couldn't load the live forecast"), 10000);
     fetch(url).then(r => r.json()).then(j => {
       clearTimeout(timer);
       const d = j.daily;
       q("t").textContent = Math.round(d.temperature_2m_max[0]) + "°";
+      const [ic, col] = wxIcon(d.weather_code[0]); q("t").insertAdjacentHTML("beforebegin", `<span style="color:${col};font-size:2.6rem;display:flex">${I(ic)}</span>`);
       q("s").textContent = WMO[d.weather_code[0]] || "Mixed";
       q("x").textContent = `Low ${Math.round(d.temperature_2m_min[0])}° · Rain ${d.precipitation_probability_max[0]}% · Wind ${Math.round(d.wind_speed_10m_max[0])} mph · live`;
       const h = j.hourly, from = Math.max(0, (parseInt(S.call) || 7) - 1), to = Math.min(23, (st ? +hm(st.set).slice(0, 2) : 20));
       q("h").innerHTML = h.time.map((t, i) => [+t.slice(11, 13), i]).filter(([hh]) => hh >= from && hh <= to)
-        .map(([hh, i]) => `<div class="hr">${String(hh).padStart(2, "0")}:00<b>${Math.round(h.temperature_2m[i])}°</b><span>${h.precipitation_probability[i]}%</span></div>`).join("");
+        .map(([hh, i]) => { const [ic, col] = wxIcon(h.weather_code[i]); return `<div class="hr">${String(hh).padStart(2, "0")}<span style="color:${col}">${I(ic)}</span><b>${Math.round(h.temperature_2m[i])}°</b><span>${h.precipitation_probability[i] >= 10 ? h.precipitation_probability[i] + "%" : ""}</span></div>`; }).join("");
     }).catch(() => { clearTimeout(timer); fallback("Couldn't load the live forecast"); });
   }
   return {render, esc, intl, digits};
