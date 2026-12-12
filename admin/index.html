@@ -224,11 +224,11 @@ async function readShotlist(url) {
   const g = (r, i) => i >= 0 ? String(r[i] ?? "").trim() : "";
   const items = rows.map((r, ri) => [r, ri]).slice(hi + 1).filter(([r]) => (g(r, c.n) || g(r, c.prod) || g(r, c.act))).map(([r, ri], i) => {
     const fr = frows[ri] || [], img = [c.img, c.ref].filter(k => k >= 0).map(k => imgOf(fr[k]) || imgOf(r[k])).find(Boolean) || "";
-    return {n: g(r, c.n) || String(i + 1), chapter: g(r, c.chap), product: g(r, c.prod), action: g(r, c.act), framing: g(r, c.frame), type: g(r, c.type), slot: g(r, c.day), done: /^(true|yes|x|✓|✔|☑)$/i.test(g(r, c.done)), ...(img ? {img} : {})};
+    return {n: g(r, c.n) || String(i + 1), chapter: g(r, c.chap), product: g(r, c.prod), action: g(r, c.act), framing: g(r, c.frame), type: g(r, c.type), slot: g(r, c.day), done: /^(true|yes|x|✓|✔|☑)$/i.test(g(r, c.done)), row: ri + 1, ...(img ? {img} : {})};
   });
   if (!items.length) throw new Error(`Found the "${tab.title}" tab but no shots in it.`);
   const onset = tabs.find(x => /on ?set|mobile|📱/i.test(x.title));
-  return {tab: tab.title, items, bySlot: c.day >= 0 && items.some(i => i.slot), openUrl: `https://docs.google.com/spreadsheets/d/${sid}/edit#gid=${(onset || tab).sheetId}`};
+  return {tab: tab.title, items, bySlot: c.day >= 0 && items.some(i => i.slot), openUrl: `https://docs.google.com/spreadsheets/d/${sid}/edit#gid=${(onset || tab).sheetId}`, rowUrl: `https://docs.google.com/spreadsheets/d/${sid}/edit#gid=${tab.sheetId}&range=A{row}`};
 }
 
 /* ---------- Place search (OpenStreetMap / Photon, free) ---------- */
@@ -567,8 +567,8 @@ async function dayView(id) {
       const u = $("#shu").value.trim(); if (!u) return $("#shu").focus();
       $("#sht").textContent = "Reading shotlist";
       try {
-        const {items, bySlot, tab, openUrl} = await readShotlist(u);
-        D.shots.openUrl = openUrl;
+        const {items, bySlot, tab, openUrl, rowUrl} = await readShotlist(u);
+        D.shots.openUrl = openUrl; D.shots.rowUrl = rowUrl;
         const key = i => (bySlot ? i.slot : i.chapter) || "Shots";
         const chaps = [...new Set(items.map(key))];
         const dayKey = (D.day || "").toLowerCase().replace(/\s+/g, "");

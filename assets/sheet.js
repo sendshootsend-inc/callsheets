@@ -152,6 +152,7 @@ window.CallSheet = (() => {
       return `Today · in ${d >= 60 ? Math.floor(d / 60) + " h " : ""}${d % 60} min`;
     };
     const tel = (S.emergency || "999").match(/\d{3}/)?.[0] || "999";
+    const rowLink = i => i.row && /^https:\/\/docs\.google\.com\/spreadsheets\//.test(S.shots?.rowUrl || "") ? S.shots.rowUrl.replace("{row}", +i.row) : "";
     const tile = (k, solid) => `<span class="tile${solid ? " solid" : ""}">${I(k)}</span>`;
     const H = (title, icon, small = "") => `<h2><span class="hd"><span class="gl">${I(icon)}</span>${title}</span>${small ? `<small>${small}</small>` : ""}</h2>`;
 
@@ -171,7 +172,7 @@ window.CallSheet = (() => {
       ${S.schedule.length ? `<div class="blk" style="--a:var(--sage)">${H("Today", "clock", S.schedule.length + " items")}<section class="card sched">${S.schedule.map((r, i) => `<div class="row" data-si="${i}"><div class="t">${esc(r.t)}</div><div class="main"><b>${esc(r.what)}</b>${r.where ? `<small>${esc(r.where)}</small>` : ""}</div></div>`).join("")}</section></div>` : ""}
       ${S.locations.length ? `<div class="blk" style="--a:var(--mauve)">${H("Locations", "pin", "Tap for maps")}<section class="card loc">${S.locations.map((l, i) => `<button type="button" class="row" data-loc="${i}">${tile("pin")}<div class="main"><b>${esc(l.name)}</b><small>${esc(l.address || "Address to follow")}</small></div>${l.status ? `<span class="pill ${cls[l.status] || "tbc"}">${esc(l.status)}</span>` : ""}${I("chev")}</button>`).join("")}</section></div>` : ""}
       ${(S.shots?.items?.length || safeUrl(S.shots?.url)) ? `<div class="blk" style="--a:var(--amber)">${H("Shots today", "camera", S.shots.items?.length ? (S.shots.items.filter(i => i.done).length ? S.shots.items.filter(i => i.done).length + " of " : "") + S.shots.items.length + (S.shots.items.some(i => i.done) ? " done" : " shots") : "")}
-        ${groupShots(S.shots.items || []).map(([ch, list]) => `<section class="card shots">${ch ? `<div class="chap">${esc(ch)}</div>` : ""}${list.map(i => `<div class="row">${safeUrl(i.img) ? `<button type="button" class="thumb" data-img="${esc(safeUrl(i.img))}" data-cap="${esc((i.n ? i.n + " · " : "") + (i.product || i.action || ""))}" aria-label="View reference image"><img src="${esc(safeUrl(i.img))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.remove()">${i.done ? `<span class="tk">${I("check")}</span>` : ""}</button>` : ""}<span class="num${i.done ? " done" : ""}">${i.done ? I("check") : esc(i.n)}</span><div class="main"><b>${esc(i.product || i.action || "Shot " + i.n)}</b>${i.product && i.action ? `<small>${esc(i.action)}</small>` : ""}${(i.framing || i.type) ? `<small class="tags">${esc([i.framing, i.type].filter(Boolean).join(" · "))}</small>` : ""}</div></div>`).join("")}</section>`).join("")}
+        ${groupShots(S.shots.items || []).map(([ch, list]) => `<section class="card shots">${ch ? `<div class="chap">${esc(ch)}</div>` : ""}${list.map(i => `<div class="row${rowLink(i) ? " go" : ""}"${rowLink(i) ? ` data-go="${esc(rowLink(i))}" role="link" tabindex="0" aria-label="Open shot ${esc(i.n)} in the shotlist"` : ""}>${safeUrl(i.img) ? `<button type="button" class="thumb" data-img="${esc(safeUrl(i.img))}" data-cap="${esc((i.n ? i.n + " · " : "") + (i.product || i.action || ""))}" aria-label="View reference image"><img src="${esc(safeUrl(i.img))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.remove()">${i.done ? `<span class="tk">${I("check")}</span>` : ""}</button>` : ""}<span class="num${i.done ? " done" : ""}">${i.done ? I("check") : esc(i.n)}</span><div class="main"><b>${esc(i.product || i.action || "Shot " + i.n)}</b>${i.product && i.action ? `<small>${esc(i.action)}</small>` : ""}${(i.framing || i.type) ? `<small class="tags">${esc([i.framing, i.type].filter(Boolean).join(" · "))}</small>` : ""}</div>${rowLink(i) ? I("chev") : ""}</div>`).join("")}</section>`).join("")}
         ${safeUrl(S.shots.openUrl || S.shots.url) ? `<a class="btn full" data-sheet href="${esc(safeUrl(S.shots.openUrl || S.shots.url))}" target="_blank" rel="noopener">${I("grid")}Open full shotlist</a>` : ""}</div>` : ""}
       ${S.crew.length ? `<div class="blk" style="--a:var(--slate-a)">${H("Crew &amp; talent", "people", "Tap to call")}<section class="card crew">${S.crew.map((p, i) => `<button type="button" class="row" data-p="${i}" ${p.phone ? "" : "disabled"}><span class="av" aria-hidden="true">${esc(initials(p.name))}</span><div class="main"><b>${esc(p.name)}</b><small>${esc(p.role || "")}</small></div><div class="ct">${esc(p.call || S.call || "")}</div></button>`).join("")}</section></div>` : ""}
       ${S.notes ? `<div class="blk" style="--a:var(--mut)">${H("Notes", "note")}<section class="note">${esc(S.notes)}</section></div>` : ""}
@@ -195,8 +196,10 @@ window.CallSheet = (() => {
     tick(); clearInterval(render.iv); render.iv = setInterval(tick, 30000);
     window.Squircle?.apply(document);
 
+    root.onkeydown = e => { const go = e.target.closest?.("[data-go]"); if (go && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openSheetUrl(go.dataset.go); } };
     root.onclick = e => {
       const im = e.target.closest("[data-img]"); if (im) return openImg(im.dataset.img, im.dataset.cap);
+      const go = e.target.closest("[data-go]"); if (go) return openSheetUrl(go.dataset.go);
       const a = e.target.closest("[data-act],[data-loc],[data-p]"); if (!a || a.disabled) return;
       navigator.vibrate?.(8);
       if (a.dataset.act === "meet") openSheet(S.meeting.name || "Meeting point", S.meeting.address, mapActs(S.meeting.address, S.meeting.name || "", "", S.meeting));
@@ -242,56 +245,17 @@ window.CallSheet = (() => {
 })();
 
 /* Open Google Sheets links in the Sheets app first, browser as fallback. */
-document.addEventListener("click", e => {
-  const a = e.target.closest && e.target.closest("a[data-sheet]");
-  if (!a) return;
-  const url = a.href, ua = navigator.userAgent;
-  if (!/^https:\/\/docs\.google\.com\/spreadsheets\//.test(url)) return;
-  const rest = url.replace(/^https:\/\//, "");
-  if (/Android/i.test(ua)) {
-    e.preventDefault();
-    location.href = `intent://${rest}#Intent;scheme=https;package=com.google.android.apps.docs.editors.sheets;S.browser_fallback_url=${encodeURIComponent(url)};end`;
-  } else if (/iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) {
-    e.preventDefault();
+function openSheetUrl(url) {
+  const ua = navigator.userAgent, rest = url.replace(/^https:\/\//, "");
+  if (/Android/i.test(ua)) location.href = `intent://${rest}#Intent;scheme=https;package=com.google.android.apps.docs.editors.sheets;S.browser_fallback_url=${encodeURIComponent(url)};end`;
+  else if (/iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) {
     const t = setTimeout(() => { if (!document.hidden) location.href = url; }, 1400);
     document.addEventListener("visibilitychange", () => document.hidden && clearTimeout(t), {once: true});
     location.href = "googlesheets://" + rest;
-  }
+  } else window.open(url, "_blank", "noopener");
+}
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest("a[data-sheet]");
+  if (!a || !/^https:\/\/docs\.google\.com\/spreadsheets\//.test(a.href)) return;
+  e.preventDefault(); openSheetUrl(a.href);
 }, true);
-
-
-/* Apple-style continuous corners (squircles), Figma's smoothing method, as clip paths.
-   Radii come from each element's CSS border-radius, so concentric rules in the CSS still hold. */
-window.Squircle = (() => {
-  const SEL = ".hero,.btn,.card,.wx,.chip,.note,.tile,.num,.grp,.cancel,.skel i,.thumb", SM = 0.6, R = Math.PI / 180;
-  const corner = (r, max) => {
-    r = Math.min(r, max); let s = SM, p = (1 + s) * r;
-    if (p > max) { p = max; s = Math.max(0, p / r - 1); }
-    const arc = 90 * (1 - s), L = Math.sin(arc / 2 * R) * r * Math.SQRT2, al = (90 - arc) / 2;
-    const p34 = r * Math.tan(al / 2 * R), be = 45 * s, c = p34 * Math.cos(be * R), d = c * Math.tan(be * R);
-    const b = (p - L - c - d) / 3, a = 2 * b;
-    return {r, p, a, b, c, d, L};
-  };
-  const f = n => +n.toFixed(2);
-  function path(w, h, rs) {
-    const m = Math.min(w, h) / 2, [tl, tr, br, bl] = rs.map(r => corner(r, m));
-    const C = (k, x1, y1, x2, y2, x, y) => `c ${[x1, y1, x2, y2, x, y].map(f).join(" ")}`;
-    const A = (k, x, y) => k.r ? `a ${f(k.r)} ${f(k.r)} 0 0 1 ${f(x)} ${f(y)}` : "";
-    let q = `M ${f(w - tr.p)} 0 `;
-    q += C(tr, tr.a, 0, tr.a + tr.b, 0, tr.a + tr.b + tr.c, tr.d) + A(tr, tr.L, tr.L) + C(tr, tr.d, tr.c, tr.d, tr.b + tr.c, tr.d, tr.a + tr.b + tr.c);
-    q += ` L ${f(w)} ${f(h - br.p)} ` + C(br, 0, br.a, 0, br.a + br.b, -br.d, br.a + br.b + br.c) + A(br, -br.L, br.L) + C(br, -br.c, br.d, -(br.b + br.c), br.d, -(br.a + br.b + br.c), br.d);
-    q += ` L ${f(bl.p)} ${f(h)} ` + C(bl, -bl.a, 0, -(bl.a + bl.b), 0, -(bl.a + bl.b + bl.c), -bl.d) + A(bl, -bl.L, -bl.L) + C(bl, -bl.d, -bl.c, -bl.d, -(bl.b + bl.c), -bl.d, -(bl.a + bl.b + bl.c));
-    q += ` L 0 ${f(tl.p)} ` + C(tl, 0, -tl.a, 0, -(tl.a + tl.b), tl.d, -(tl.a + tl.b + tl.c)) + A(tl, tl.L, -tl.L) + C(tl, tl.c, -tl.d, tl.b + tl.c, -tl.d, tl.a + tl.b + tl.c, -tl.d) + " Z";
-    return q;
-  }
-  const ok = window.CSS?.supports?.("clip-path", 'path("M0 0")') && "ResizeObserver" in window;
-  const ro = ok && new ResizeObserver(es => es.forEach(e => draw(e.target)));
-  function draw(el) {
-    const w = el.offsetWidth, h = el.offsetHeight; if (!w || !h) return;
-    if (!el._r) { const cs = getComputedStyle(el); el._r = ["borderTopLeftRadius", "borderTopRightRadius", "borderBottomRightRadius", "borderBottomLeftRadius"].map(k => parseFloat(cs[k]) || 0); el.style.borderRadius = "0"; }
-    el.style.clipPath = `path("${path(w, h, el._r)}")`;
-  }
-  function apply(root) { if (!ok) return; root.querySelectorAll(SEL).forEach(el => { if (el._sq) return draw(el); el._sq = 1; ro.observe(el); draw(el); }); }
-  return {apply, path};
-})();
-Squircle.apply(document);
