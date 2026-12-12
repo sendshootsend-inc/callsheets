@@ -198,8 +198,8 @@ window.CallSheet = (() => {
 
     root.onkeydown = e => { const go = e.target.closest?.("[data-go]"); if (go && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openSheetUrl(go.dataset.go); } };
     root.onclick = e => {
-      const im = e.target.closest("[data-img]"); if (im) return openImg(im.dataset.img, im.dataset.cap);
       const go = e.target.closest("[data-go]"); if (go) return openSheetUrl(go.dataset.go);
+      const im = e.target.closest("[data-img]"); if (im) return openImg(im.dataset.img, im.dataset.cap);
       const a = e.target.closest("[data-act],[data-loc],[data-p]"); if (!a || a.disabled) return;
       navigator.vibrate?.(8);
       if (a.dataset.act === "meet") openSheet(S.meeting.name || "Meeting point", S.meeting.address, mapActs(S.meeting.address, S.meeting.name || "", "", S.meeting));
