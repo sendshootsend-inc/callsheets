@@ -152,7 +152,7 @@ window.CallSheet = (() => {
       return `Today · in ${d >= 60 ? Math.floor(d / 60) + " h " : ""}${d % 60} min`;
     };
     const tel = (S.emergency || "999").match(/\d{3}/)?.[0] || "999";
-    const rowLink = i => i.row && /^https:\/\/docs\.google\.com\/spreadsheets\//.test(S.shots?.rowUrl || "") ? S.shots.rowUrl.replace("{row}", +i.row) : "";
+    const rowLink = i => /^https:\/\/docs\.google\.com\/spreadsheets\//.test(i.link || "") ? i.link : i.row && /^https:\/\/docs\.google\.com\/spreadsheets\//.test(S.shots?.rowUrl || "") ? S.shots.rowUrl.replace("{row}", +i.row) : "";
     const tile = (k, solid) => `<span class="tile${solid ? " solid" : ""}">${I(k)}</span>`;
     const H = (title, icon, small = "") => `<h2><span class="hd"><span class="gl">${I(icon)}</span>${title}</span>${small ? `<small>${small}</small>` : ""}</h2>`;
 

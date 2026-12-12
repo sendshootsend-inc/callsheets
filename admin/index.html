@@ -217,7 +217,7 @@ async function readShotlist(url) {
   const hi = Math.max(0, rows.slice(0, 12).findIndex(r => r.filter(v => String(v).trim()).length >= 3 && r.some(v => /^(#|no\.?|shot|deliverable|action|product|framing)/i.test(String(v).trim()))));
   const head = (rows[hi] || []).map(h => String(h).trim().toLowerCase());
   const col = (...keys) => { let i = head.findIndex(h => keys.includes(h)); if (i < 0) i = head.findIndex(h => keys.some(k => h.includes(k))); return i; };
-  const c = {n: col("#", "no", "no.", "number", "shot no"), chap: col("location", "chapter", "scene", "set"), prod: col("product", "look", "style"), act: col("action / theme", "theme / action", "action", "theme", "description"), frame: col("framing", "frame"), type: col("deliverable", "type", "format"), day: col("slot", "day", "when"), done: col("done", "shot", "tick"), img: col("image link", "image url", "image", "photo", "picture", "moodboard"), ref: col("reference", "ref")};
+  const c = {n: col("#", "no", "no.", "number", "shot no"), chap: col("location", "chapter", "scene", "set"), prod: col("product", "look", "style"), act: col("action / theme", "theme / action", "action", "theme", "description"), frame: col("framing", "frame"), type: col("deliverable", "type", "format"), day: col("slot", "day", "when"), done: col("done", "shot", "tick"), code: col("code", "shot code", "ref code", "id"), img: col("image link", "image url", "image", "photo", "picture", "moodboard"), ref: col("reference", "ref")};
   const imgOf = v => {
     v = String(v ?? "").trim(); let u = /^https?:\/\//i.test(v) ? v : (v.match(/IMAGE\(\s*"(https?:[^"]+)"/i) || [])[1] || "";
     if (!u || /placehold\.co|placeholder|via\.placeholder/i.test(u)) return "";
@@ -227,10 +227,18 @@ async function readShotlist(url) {
   const g = (r, i) => i >= 0 ? String(r[i] ?? "").trim() : "";
   const items = rows.map((r, ri) => [r, ri]).slice(hi + 1).filter(([r]) => (g(r, c.n) || g(r, c.prod) || g(r, c.act))).map(([r, ri], i) => {
     const fr = frows[ri] || [], img = [c.img, c.ref].filter(k => k >= 0).map(k => imgOf(fr[k]) || imgOf(r[k])).find(Boolean) || "";
-    return {n: g(r, c.n) || String(i + 1), chapter: g(r, c.chap), product: g(r, c.prod), action: g(r, c.act), framing: g(r, c.frame), type: g(r, c.type), slot: g(r, c.day), done: /^(true|yes|x|✓|✔|☑)$/i.test(g(r, c.done)), row: ri + 1, ...(img ? {img} : {})};
+    return {n: g(r, c.n) || String(i + 1), code: g(r, c.code), chapter: g(r, c.chap), product: g(r, c.prod), action: g(r, c.act), framing: g(r, c.frame), type: g(r, c.type), slot: g(r, c.day), done: /^(true|yes|x|✓|✔|☑)$/i.test(g(r, c.done)), row: ri + 1, ...(img ? {img} : {})};
   });
   if (!items.length) throw new Error(`Found the "${tab.title}" tab but no shots in it.`);
   const onset = tabs.find(x => /on ?set|mobile|📱/i.test(x.title));
+  /* send each shot to its card on the phone-friendly tab when it's there, else to its Shotlist row */
+  const base = `https://docs.google.com/spreadsheets/d/${sid}/edit#gid=`;
+  let where = new Map();
+  if (onset && onset.sheetId !== tab.sheetId) try {
+    const orows = await sheetGet(`'${onset.title.replace(/'/g, "''")}'!A1:Z600`, sid);
+    orows.forEach((r, ri) => r.forEach((v, ci) => { const tok = String(v).trim().split(/\s+/)[0]; if (tok && !where.has(tok)) where.set(tok, `${base}${onset.sheetId}&range=${String.fromCharCode(65 + ci)}${ri + 1}`); }));
+  } catch {}
+  items.forEach(i => { i.link = (i.code && where.get(i.code)) || (!i.code && where.get(i.n)) || `${base}${tab.sheetId}&range=A${i.row}`; });
   return {tab: tab.title, items, bySlot: c.day >= 0 && items.some(i => i.slot), openUrl: `https://docs.google.com/spreadsheets/d/${sid}/edit#gid=${(onset || tab).sheetId}`, rowUrl: `https://docs.google.com/spreadsheets/d/${sid}/edit#gid=${tab.sheetId}&range=A{row}`};
 }
 
