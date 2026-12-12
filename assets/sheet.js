@@ -86,6 +86,13 @@ window.CallSheet = (() => {
     window.Squircle?.apply(veil);
     box.querySelector("a,button").focus({preventScroll: true});
   }
+  function openImg(src, cap) {
+    const v = document.createElement("div"); v.className = "lb"; v.setAttribute("role", "dialog"); v.setAttribute("aria-label", cap || "Reference image");
+    v.innerHTML = `<img src="${esc(src)}" alt="${esc(cap)}" referrerpolicy="no-referrer"><p>${esc(cap)}</p><button type="button" aria-label="Close">Done</button>`;
+    document.body.appendChild(v); document.documentElement.classList.add("lock"); requestAnimationFrame(() => v.classList.add("on"));
+    const close = () => { v.classList.remove("on"); document.documentElement.classList.remove("lock"); setTimeout(() => v.remove(), 300); };
+    v.onclick = close; document.addEventListener("keydown", function k(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", k); } });
+  }
   function closeSheet() { veil.classList.remove("on"); veil.setAttribute("aria-hidden", "true"); document.documentElement.classList.remove("lock"); lastFocus?.focus({preventScroll: true}); }
   const hasLL = o => o && o.lat !== "" && o.lat != null && isFinite(+o.lat) && isFinite(+o.lon);
   const mapActs = (addr, name, link, o) => {
@@ -160,7 +167,7 @@ window.CallSheet = (() => {
       ${S.schedule.length ? `<h2>Today</h2><section class="card sched">${S.schedule.map((r, i) => `<div class="row" data-si="${i}"><div class="t">${esc(r.t)}</div><div class="main"><b>${esc(r.what)}</b>${r.where ? `<small>${esc(r.where)}</small>` : ""}</div></div>`).join("")}</section>` : ""}
       ${S.locations.length ? `<h2>Locations <small>Tap for maps</small></h2><section class="card loc">${S.locations.map((l, i) => `<button type="button" class="row" data-loc="${i}">${tile("pin", locBg[cls[l.status] || "tbc"])}<div class="main"><b>${esc(l.name)}</b><small>${esc(l.address || "Address to follow")}</small></div>${l.status ? `<span class="pill ${cls[l.status] || "tbc"}">${esc(l.status)}</span>` : ""}${I("chev")}</button>`).join("")}</section>` : ""}
       ${(S.shots?.items?.length || safeUrl(S.shots?.url)) ? `<h2>Shots today <small>${S.shots.items?.length ? (S.shots.items.filter(i => i.done).length ? S.shots.items.filter(i => i.done).length + " of " : "") + S.shots.items.length + (S.shots.items.some(i => i.done) ? " done" : " shots") : ""}</small></h2>
-        ${groupShots(S.shots.items || []).map(([ch, list]) => `<section class="card shots">${ch ? `<div class="chap">${esc(ch)}</div>` : ""}${list.map(i => `<div class="row"><span class="num${i.done ? " done" : ""}">${i.done ? I("check") : esc(i.n)}</span><div class="main"><b>${esc(i.product || i.action || "Shot " + i.n)}</b>${i.product && i.action ? `<small>${esc(i.action)}</small>` : ""}${(i.framing || i.type) ? `<small class="tags">${esc([i.framing, i.type].filter(Boolean).join(" · "))}</small>` : ""}</div></div>`).join("")}</section>`).join("")}
+        ${groupShots(S.shots.items || []).map(([ch, list]) => `<section class="card shots">${ch ? `<div class="chap">${esc(ch)}</div>` : ""}${list.map(i => `<div class="row">${safeUrl(i.img) ? `<button type="button" class="thumb" data-img="${esc(safeUrl(i.img))}" data-cap="${esc((i.n ? i.n + " · " : "") + (i.product || i.action || ""))}" aria-label="View reference image"><img src="${esc(safeUrl(i.img))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.remove()">${i.done ? `<span class="tk">${I("check")}</span>` : ""}</button>` : ""}<span class="num${i.done ? " done" : ""}">${i.done ? I("check") : esc(i.n)}</span><div class="main"><b>${esc(i.product || i.action || "Shot " + i.n)}</b>${i.product && i.action ? `<small>${esc(i.action)}</small>` : ""}${(i.framing || i.type) ? `<small class="tags">${esc([i.framing, i.type].filter(Boolean).join(" · "))}</small>` : ""}</div></div>`).join("")}</section>`).join("")}
         ${safeUrl(S.shots.openUrl || S.shots.url) ? `<a class="btn full" data-sheet href="${esc(safeUrl(S.shots.openUrl || S.shots.url))}" target="_blank" rel="noopener">${I("grid")}Open full shotlist</a>` : ""}` : ""}
       ${S.crew.length ? `<h2>Crew &amp; talent <small>Tap to call</small></h2><section class="card crew">${S.crew.map((p, i) => `<button type="button" class="row" data-p="${i}" ${p.phone ? "" : "disabled"}><span class="av" aria-hidden="true">${esc(initials(p.name))}</span><div class="main"><b>${esc(p.name)}</b><small>${esc(p.role || "")}</small></div><div class="ct">${esc(p.call || S.call || "")}</div></button>`).join("")}</section>` : ""}
       ${S.notes ? `<h2>Notes</h2><section class="note">${esc(S.notes)}</section>` : ""}
@@ -185,6 +192,7 @@ window.CallSheet = (() => {
     window.Squircle?.apply(document);
 
     root.onclick = e => {
+      const im = e.target.closest("[data-img]"); if (im) return openImg(im.dataset.img, im.dataset.cap);
       const a = e.target.closest("[data-act],[data-loc],[data-p]"); if (!a || a.disabled) return;
       navigator.vibrate?.(8);
       if (a.dataset.act === "meet") openSheet(S.meeting.name || "Meeting point", S.meeting.address, mapActs(S.meeting.address, S.meeting.name || "", "", S.meeting));
@@ -251,7 +259,7 @@ document.addEventListener("click", e => {
 /* Apple-style continuous corners (squircles), Figma's smoothing method, as clip paths.
    Radii come from each element's CSS border-radius, so concentric rules in the CSS still hold. */
 window.Squircle = (() => {
-  const SEL = ".hero,.btn,.card,.wx,.chip,.note,.tile,.num,.grp,.cancel,.skel i", SM = 0.6, R = Math.PI / 180;
+  const SEL = ".hero,.btn,.card,.wx,.chip,.note,.tile,.num,.grp,.cancel,.skel i,.thumb", SM = 0.6, R = Math.PI / 180;
   const corner = (r, max) => {
     r = Math.min(r, max); let s = SM, p = (1 + s) * r;
     if (p > max) { p = max; s = Math.max(0, p / r - 1); }
