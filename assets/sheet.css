@@ -140,7 +140,7 @@ button.row:disabled{cursor:default}
 .num{width:32px;height:32px;border-radius:10px;background:var(--fill);display:grid;place-items:center;font-weight:600;font-size:.875rem;flex:none;font-variant-numeric:tabular-nums;color:var(--mut)}
 .num.done{background:color-mix(in srgb,var(--sage) 18%,transparent);color:var(--sage)}
 .num svg{width:16px;height:16px;stroke-width:2.6}
-.shots .row.go{cursor:pointer}
+.shots .row.go{cursor:pointer;color:inherit}
 .shots .row.go:active{background:var(--press);transition:none}
 .thumb{position:relative;width:56px;height:56px;border-radius:12px;overflow:hidden;flex:none;background:var(--fill)}
 .thumb img{width:100%;height:100%;object-fit:cover;display:block}

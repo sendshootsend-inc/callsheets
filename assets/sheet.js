@@ -172,7 +172,7 @@ window.CallSheet = (() => {
       ${S.schedule.length ? `<div class="blk" style="--a:var(--sage)">${H("Today", "clock", S.schedule.length + " items")}<section class="card sched">${S.schedule.map((r, i) => `<div class="row" data-si="${i}"><div class="t">${esc(r.t)}</div><div class="main"><b>${esc(r.what)}</b>${r.where ? `<small>${esc(r.where)}</small>` : ""}</div></div>`).join("")}</section></div>` : ""}
       ${S.locations.length ? `<div class="blk" style="--a:var(--mauve)">${H("Locations", "pin", "Tap for maps")}<section class="card loc">${S.locations.map((l, i) => `<button type="button" class="row" data-loc="${i}">${tile("pin")}<div class="main"><b>${esc(l.name)}</b><small>${esc(l.address || "Address to follow")}</small></div>${l.status ? `<span class="pill ${cls[l.status] || "tbc"}">${esc(l.status)}</span>` : ""}${I("chev")}</button>`).join("")}</section></div>` : ""}
       ${(S.shots?.items?.length || safeUrl(S.shots?.url)) ? `<div class="blk" style="--a:var(--amber)">${H("Shots today", "camera", S.shots.items?.length ? (S.shots.items.filter(i => i.done).length ? S.shots.items.filter(i => i.done).length + " of " : "") + S.shots.items.length + (S.shots.items.some(i => i.done) ? " done" : " shots") : "")}
-        ${groupShots(S.shots.items || []).map(([ch, list]) => `<section class="card shots">${ch ? `<div class="chap">${esc(ch)}</div>` : ""}${list.map(i => `<div class="row${rowLink(i) ? " go" : ""}"${rowLink(i) ? ` data-go="${esc(rowLink(i))}" role="link" tabindex="0" aria-label="Open shot ${esc(i.n)} in the shotlist"` : ""}>${safeUrl(i.img) ? `<button type="button" class="thumb" data-img="${esc(safeUrl(i.img))}" data-cap="${esc((i.n ? i.n + " · " : "") + (i.product || i.action || ""))}" aria-label="View reference image"><img src="${esc(safeUrl(i.img))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.remove()">${i.done ? `<span class="tk">${I("check")}</span>` : ""}</button>` : ""}<span class="num${i.done ? " done" : ""}">${i.done ? I("check") : esc(i.n)}</span><div class="main"><b>${esc(i.product || i.action || "Shot " + i.n)}</b>${i.product && i.action ? `<small>${esc(i.action)}</small>` : ""}${(i.framing || i.type) ? `<small class="tags">${esc([i.framing, i.type].filter(Boolean).join(" · "))}</small>` : ""}</div>${rowLink(i) ? I("chev") : ""}</div>`).join("")}</section>`).join("")}
+        ${groupShots(S.shots.items || []).map(([ch, list]) => `<section class="card shots">${ch ? `<div class="chap">${esc(ch)}</div>` : ""}${list.map(i => `${rowLink(i) ? `<a class="row go" data-sheet href="${esc(rowLink(i))}" target="_blank" rel="noopener" aria-label="Shot ${esc(i.n)}, open in the shotlist">` : `<div class="row">`}${safeUrl(i.img) ? `<${rowLink(i) ? "span" : "button type=\"button\""} class="thumb" data-img="${esc(safeUrl(i.img))}" data-cap="${esc((i.n ? i.n + " · " : "") + (i.product || i.action || ""))}" aria-label="View reference image"><img src="${esc(safeUrl(i.img))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.remove()">${i.done ? `<span class="tk">${I("check")}</span>` : ""}</${rowLink(i) ? "span" : "button"}>` : ""}<span class="num${i.done ? " done" : ""}">${i.done ? I("check") : esc(i.n)}</span><div class="main"><b>${esc(i.product || i.action || "Shot " + i.n)}</b>${i.product && i.action ? `<small>${esc(i.action)}</small>` : ""}${(i.framing || i.type) ? `<small class="tags">${esc([i.framing, i.type].filter(Boolean).join(" · "))}</small>` : ""}</div>${rowLink(i) ? I("chev") + "</a>" : "</div>"}`).join("")}</section>`).join("")}
         ${safeUrl(S.shots.openUrl || S.shots.url) ? `<a class="btn full" data-sheet href="${esc(safeUrl(S.shots.openUrl || S.shots.url))}" target="_blank" rel="noopener">${I("grid")}Open full shotlist</a>` : ""}</div>` : ""}
       ${S.crew.length ? `<div class="blk" style="--a:var(--slate-a)">${H("Crew &amp; talent", "people", "Tap to call")}<section class="card crew">${S.crew.map((p, i) => `<button type="button" class="row" data-p="${i}" ${p.phone ? "" : "disabled"}><span class="av" aria-hidden="true">${esc(initials(p.name))}</span><div class="main"><b>${esc(p.name)}</b><small>${esc(p.role || "")}</small></div><div class="ct">${esc(p.call || S.call || "")}</div></button>`).join("")}</section></div>` : ""}
       ${S.notes ? `<div class="blk" style="--a:var(--mut)">${H("Notes", "note")}<section class="note">${esc(S.notes)}</section></div>` : ""}
@@ -196,10 +196,8 @@ window.CallSheet = (() => {
     tick(); clearInterval(render.iv); render.iv = setInterval(tick, 30000);
     window.Squircle?.apply(document);
 
-    root.onkeydown = e => { const go = e.target.closest?.("[data-go]"); if (go && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openSheetUrl(go.dataset.go); } };
     root.onclick = e => {
-      const go = e.target.closest("[data-go]"); if (go) return openSheetUrl(go.dataset.go);
-      const im = e.target.closest("[data-img]"); if (im) return openImg(im.dataset.img, im.dataset.cap);
+      const im = e.target.closest("[data-img]"); if (im && !im.closest("a")) return openImg(im.dataset.img, im.dataset.cap);
       const a = e.target.closest("[data-act],[data-loc],[data-p]"); if (!a || a.disabled) return;
       navigator.vibrate?.(8);
       if (a.dataset.act === "meet") openSheet(S.meeting.name || "Meeting point", S.meeting.address, mapActs(S.meeting.address, S.meeting.name || "", "", S.meeting));
@@ -244,18 +242,11 @@ window.CallSheet = (() => {
   return {render, esc, intl, digits};
 })();
 
-/* Open Google Sheets links in the Sheets app first, browser as fallback. */
-function openSheetUrl(url) {
-  const ua = navigator.userAgent, rest = url.replace(/^https:\/\//, "");
-  if (/Android/i.test(ua)) location.href = `intent://${rest}#Intent;scheme=https;package=com.google.android.apps.docs.editors.sheets;S.browser_fallback_url=${encodeURIComponent(url)};end`;
-  else if (/iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) {
-    const t = setTimeout(() => { if (!document.hidden) location.href = url; }, 1400);
-    document.addEventListener("visibilitychange", () => document.hidden && clearTimeout(t), {once: true});
-    location.href = "googlesheets://" + rest;
-  } else window.open(url, "_blank", "noopener");
-}
+/* Google Sheets links: Android goes straight into the Sheets app; on iPhone a plain link tap
+   lets iOS hand docs.google.com to the Sheets app itself (universal link), else Safari opens it. */
 document.addEventListener("click", e => {
   const a = e.target.closest && e.target.closest("a[data-sheet]");
-  if (!a || !/^https:\/\/docs\.google\.com\/spreadsheets\//.test(a.href)) return;
-  e.preventDefault(); openSheetUrl(a.href);
+  if (!a || !/^https:\/\/docs\.google\.com\/spreadsheets\//.test(a.href) || !/Android/i.test(navigator.userAgent)) return;
+  e.preventDefault();
+  location.href = `intent://${a.href.replace(/^https:\/\//, "")}#Intent;scheme=https;package=com.google.android.apps.docs.editors.sheets;S.browser_fallback_url=${encodeURIComponent(a.href)};end`;
 }, true);
