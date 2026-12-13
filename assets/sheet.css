@@ -1,19 +1,19 @@
 /* SSS call sheet · iOS-style crew view */
 :root{
   color-scheme:dark light;
-  --bg:#0A0D10;--card:#14171D;--fill:#1C2027;--line:#2A2F38;--ink:#EFEDEA;--mut:#959DAA;--ter:#5E6672;--slate:#5E6B85;
+  --bg:#0B0B0A;--card:#171615;--fill:#21201E;--line:#2E2D2A;--ink:#EFEDEA;--mut:#9D9993;--ter:#6B6862;--slate:#77736C;
   --sage:#8BC6A0;--amber:#E2BB71;--coral:#E39B86;
-  --bar:rgba(10,13,16,.72);--press:rgba(255,255,255,.06);--hero-ink:#0A0D10;
+  --bar:rgba(11,11,10,.72);--press:rgba(255,255,255,.06);--hero-ink:#0B0B0A;
   --r:22px;--ease:cubic-bezier(.32,.72,0,1);
   --sys:-apple-system,BlinkMacSystemFont,"SF Pro Text","Hanken Grotesk",system-ui,sans-serif;
   --brand:"Hanken Grotesk",-apple-system,system-ui,sans-serif;
 }
 @media (prefers-color-scheme:light){:root{
-  --bg:#F2F1EE;--card:#FFFFFF;--fill:#ECEAE6;--line:#DEDBD5;--ink:#0A0D10;--mut:#5F6670;--ter:#9AA0A8;--slate:#5E6B85;
+  --bg:#F2F1EE;--card:#FFFFFF;--fill:#ECEAE6;--line:#DEDBD5;--ink:#0B0B0A;--mut:#65615A;--ter:#A29E97;--slate:#77736C;
   --sage:#2F7148;--amber:#8A5F0E;--coral:#A5432C;
   --bar:rgba(242,241,238,.72);--press:rgba(0,0,0,.05);--hero-ink:#EFEDEA;
 }}
-@media (prefers-contrast:more){:root{--mut:#C3C9D2;--line:#4A505A}}
+@media (prefers-contrast:more){:root{--mut:#D2CEC7;--line:#57544E}}
 @supports (font:-apple-system-body){html{font:-apple-system-body}}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
