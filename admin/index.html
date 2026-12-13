@@ -152,7 +152,7 @@ const guard = fn => async e => {
   const b = e?.currentTarget; if (b?.disabled) return; if (b) b.disabled = true;
   try { await fn(e); } catch (er) { console.error(er); toast(errMsg(er)); } finally { if (b) b.disabled = false; }
 };
-addEventListener("unhandledrejection", e => { console.error(e.reason); toast(errMsg(e.reason)); });
+addEventListener("unhandledrejection", e => { console.error(e.reason); if (!e.reason?.needsTap) toast(errMsg(e.reason)); });
 const slug = s => String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 const rand = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => "abcdefghjkmnpqrstuvwxyz23456789"[b % 31]).join("");
 const base = () => (SSS.siteBase && location.hostname === new URL(SSS.siteBase).hostname) ? SSS.siteBase : location.origin + location.pathname.replace(/admin\/?.*$/, "").replace(/\/$/, "");
@@ -160,16 +160,28 @@ const intl = n => { let d = String(n || "").replace(/[^\d+]/g, ""); if (d.starts
 const dayUrl = id => base() + "/s/?" + id;
 const fmtDate = d => { if (!d) return "No date"; const [y, m, dd] = d.split("-").map(Number); return new Date(Date.UTC(y, m - 1, dd, 12)).toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC"}); };
 
-/* ---------- Google token for Sheets ---------- */
+/* ---------- Google token for Sheets ----------
+   Google's access token lasts an hour. Keep it for this browser (not just this tab), and only ever
+   open the Google popup from a tap: background syncs never do, and two popups never run at once
+   (Firebase fails with "INTERNAL ASSERTION FAILED: Pending promise was never set" when they do). */
+const NEEDS_TAP = "Google Sheets needs reconnecting. Tap Sync now or Try again.";
 function saveToken(result) {
   const cred = GoogleAuthProvider.credentialFromResult(result);
-  if (cred?.accessToken) try { sessionStorage.setItem("gtok", JSON.stringify({t: cred.accessToken, exp: Date.now() + 50 * 60e3})); } catch {}
+  if (cred?.accessToken) try { localStorage.setItem("gtok", JSON.stringify({t: cred.accessToken, exp: Date.now() + 55 * 60e3})); } catch {}
 }
-function getToken() { try { const o = JSON.parse(sessionStorage.getItem("gtok") || "null"); return o && o.exp > Date.now() ? o.t : null; } catch { return null; } }
+function getToken() { try { const o = JSON.parse(localStorage.getItem("gtok") || "null"); return o && o.exp > Date.now() ? o.t : null; } catch { return null; } }
+let popup = null;
+/* only a tap on a Sheets button opens the popup (see the listener below); everything else waits for it or skips */
+const connect = () => popup = popup || reauthenticateWithPopup(auth.currentUser, provider).then(r => { saveToken(r); return getToken(); }).finally(() => { popup = null; });
 async function freshToken() {
-  let t = getToken(); if (t) return t;
-  const r = await reauthenticateWithPopup(auth.currentUser, provider); saveToken(r); return getToken();
+  const t = getToken(); if (t) return t;
+  if (!popup) throw Object.assign(new Error(NEEDS_TAP), {needsTap: 1});
+  return popup;
 }
+/* a tap on anything that reads or writes Sheets opens the Google popup straight away, while the tap still counts */
+document.addEventListener("click", e => {
+  if (!getToken() && auth.currentUser && e.target.closest("#dsync,#dgrp,#down,#duse,#slsync,#slset,#pk-open,.pk-retry,.pk-ok")) connect().catch(() => {});
+}, true);
 
 /* ---------- Contacts from SSS Network sheet ---------- */
 let contacts = [], contactsErr = null;
@@ -279,7 +291,7 @@ function signInView(msg) {
 }
 onAuthStateChanged(auth, u => {
   $("#who").innerHTML = u ? `${esc(u.email)} <button class="btn small ghost" id="so">Sign out</button>` : "";
-  if (u) $("#so").onclick = () => { sessionStorage.removeItem("gtok"); signOut(auth); };
+  if (u) $("#so").onclick = () => { localStorage.removeItem("gtok"); signOut(auth); };
   if (!u) return signInView();
   if (u.email !== SSS.admin) return signInView(u.email + " isn't the SSS admin account. Sign out and use the SSS Gmail.");
   route();
