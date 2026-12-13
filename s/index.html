@@ -21,8 +21,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://api.open-meteo.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../assets/sheet.css?v=20261213a">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/sheet.css?v=20261213b">
 </head>
 <body>
 <div class="nav" aria-hidden="true"><b id="navt"></b></div>
@@ -37,17 +37,10 @@
   <div id="body"><div class="skel" aria-label="Loading call sheet"><i style="height:40px;width:70%"></i><i style="height:210px;border-radius:28px"></i><i style="height:180px"></i><i style="height:240px"></i></div></div>
 </main>
 
-<div class="veil" id="veil" aria-hidden="true">
-  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="shh">
-    <div class="grab"></div>
-    <h3 id="shh"></h3>
-    <p id="shp"></p>
-    <div class="acts" id="acts"></div>
-  </div>
-</div>
+<div class="veil" id="veil" aria-hidden="true"></div>
 
-<script src="../assets/config.js?v=20261213a"></script>
-<script src="../assets/sheet.js?v=20261213a"></script>
+<script src="../assets/config.js?v=20261213b"></script>
+<script src="../assets/sheet.js?v=20261213b"></script>
 <script>
 {
   const id = decodeURIComponent(location.search.slice(1).split("&")[0] || "").replace(/[^a-z0-9-]/gi, "");
@@ -55,24 +48,35 @@
   const fail = (t, s) => { body.innerHTML = `<div class="state"><div><b></b><span></span></div></div>`; body.querySelector("b").textContent = t; body.querySelector("span").textContent = s; };
   const key = "cs:" + id, hm = t => new Date(t).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"});
   let saved = null; try { saved = JSON.parse(localStorage.getItem(key) || "null"); } catch {}
-  const show = (S, note) => { CallSheet.render(S, body); if (note) body.insertAdjacentHTML("afterbegin", `<div class="offline" role="status"><span></span>${note}</div>`); };
+  let shown = "", loading = false, lastTry = 0;
+  const notice = msg => { body.querySelector(".offline")?.remove(); if (msg) { body.insertAdjacentHTML("afterbegin", `<div class="offline" role="status"><span></span></div>`); body.querySelector(".offline").append(msg); } };
+  /* re-render only when the sheet really changed, so taps, scroll and the forecast aren't disturbed */
+  const show = S => { const s = JSON.stringify(S); if (s === shown) return notice(""); const y = scrollY; CallSheet.render(S, body); shown = s; scrollTo(0, y); };
+  const url = `https://firestore.googleapis.com/v1/projects/${SSS.firebase.projectId}/databases/(default)/documents/days/${id}?key=${SSS.firebase.apiKey}`;
+  async function load() {
+    if (loading) return; loading = true; lastTry = Date.now();
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 12000);
+    try {
+      const r = await fetch(url, {signal: ctl.signal, cache: "no-store"});
+      if (!r.ok) throw r.status;
+      const j = await r.json(), S = JSON.parse(j.fields.data.stringValue);
+      if (j.fields.updated?.timestampValue) S.updated = j.fields.updated.timestampValue;
+      saved = {S, at: Date.now()};
+      try { localStorage.setItem(key, JSON.stringify(saved)); } catch {}
+      show(S);
+    } catch (st) {
+      const gone = st === 404 || st === 403;
+      if (saved) notice(gone ? "This call sheet was taken down. Showing your saved copy" : "No signal. Showing the copy saved at " + hm(saved.at));
+      else fail(gone ? "Call sheet not found" : "No signal", gone ? "It may have been taken down. Ask the producer for the latest link." : "Open the link once with signal and it will work offline after that.");
+    } finally { clearTimeout(timer); loading = false; }
+  }
   if (!id) fail("No call sheet here", "Check the link you were sent.");
   else {
     if (saved) show(saved.S);
-    const url = `https://firestore.googleapis.com/v1/projects/${SSS.firebase.projectId}/databases/(default)/documents/days/${id}?key=${SSS.firebase.apiKey}`;
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 12000);
-    fetch(url, {signal: ctl.signal}).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
-      clearTimeout(timer);
-      const S = JSON.parse(j.fields.data.stringValue);
-      if (j.fields.updated?.timestampValue) S.updated = j.fields.updated.timestampValue;
-      const fresh = JSON.stringify(S);
-      try { localStorage.setItem(key, JSON.stringify({S, at: Date.now()})); } catch {}
-      if (!saved || JSON.stringify(saved.S) !== fresh) { const y = scrollY; show(S); scrollTo(0, y); }
-    }).catch(st => {
-      clearTimeout(timer);
-      if (saved) { body.querySelector(".offline")?.remove(); body.insertAdjacentHTML("afterbegin", `<div class="offline" role="status"><span></span>${st === 404 || st === 403 ? "This call sheet was taken down. Showing your saved copy" : "No signal. Showing the copy saved at " + hm(saved.at)}</div>`); }
-      else fail(st === 404 || st === 403 ? "Call sheet not found" : "No signal", st === 404 || st === 403 ? "It may have been taken down. Ask the producer for the latest link." : "Open the link once with signal and it will work offline after that.");
-    });
+    load();
+    /* a page left open on a phone picks up the producer's changes when the crew come back to it */
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastTry > 60e3) load(); });
+    addEventListener("online", load);
   }
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
