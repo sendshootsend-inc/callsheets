@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#0A0D10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#0B0B0A" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#F2F1EE" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>SSS call sheets · Admin</title>
@@ -15,8 +15,8 @@
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js">
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js">
 <style>
-:root{color-scheme:dark light;--bg:#0A0D10;--card:#14171D;--line:#262B33;--ink:#EFEDEA;--mut:#89929F;--slate:#5E6B85;--sage:#8BC6A0;--amber:#E2BB71;--tint:#EFEDEA;--coral:#E39B86;--bar:rgba(10,13,16,.93);--press:rgba(255,255,255,.05);--shade:rgba(0,0,0,.5)}
-@media (prefers-color-scheme:light){:root{--bg:#F2F1EE;--card:#FFFFFF;--line:#DEDBD5;--ink:#0A0D10;--mut:#5F6670;--sage:#2F7148;--amber:#8A5F0E;--tint:#0A0D10;--coral:#A5432C;--bar:rgba(242,241,238,.93);--press:rgba(0,0,0,.05);--shade:rgba(0,0,0,.18)}}
+:root{color-scheme:dark light;--bg:#0B0B0A;--card:#171615;--line:#2B2A27;--ink:#EFEDEA;--mut:#9D9993;--slate:#77736C;--sage:#8BC6A0;--amber:#E2BB71;--tint:#EFEDEA;--coral:#E39B86;--bar:rgba(11,11,10,.93);--press:rgba(255,255,255,.05);--shade:rgba(0,0,0,.5)}
+@media (prefers-color-scheme:light){:root{--bg:#F2F1EE;--card:#FFFFFF;--line:#DEDBD5;--ink:#0B0B0A;--mut:#65615A;--sage:#2F7148;--amber:#8A5F0E;--tint:#0B0B0A;--coral:#A5432C;--bar:rgba(242,241,238,.93);--press:rgba(0,0,0,.05);--shade:rgba(0,0,0,.18)}}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
 a{color:var(--tint)}
@@ -35,7 +35,7 @@ h2{font-size:18px;margin:26px 0 10px;font-weight:800}
 .item:last-child{border-bottom:0}
 .item .m{flex:1}.item b{display:block}.item small{color:var(--mut);font-size:14px}
 .pill{font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;flex:none}
-.live{background:#8BC6A022;color:var(--sage)}.draft{background:#89929F22;color:var(--mut)}
+.live{background:#8BC6A022;color:var(--sage)}.draft{background:#9D999322;color:var(--mut)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 18px;border-radius:12px;border:0;background:var(--ink);color:var(--bg);font-weight:800;text-decoration:none;font-size:15px}
 .btn.ghost{background:var(--card);color:var(--ink);border:1px solid var(--line)}
 .btn.small{min-height:38px;padding:0 12px;font-size:14px}
@@ -76,7 +76,7 @@ label{position:relative}
 .sug small{display:block;color:var(--mut);font-weight:500;font-size:13px}
 .cr{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 12px;display:grid;gap:8px}
 .crh{display:flex;align-items:center;gap:12px}
-.av{width:40px;height:40px;border-radius:50%;background:linear-gradient(160deg,#5E6B85,#353D4D);color:#EFEDEA;display:grid;place-items:center;font-weight:700;font-size:15px;flex:none}
+.av{width:40px;height:40px;border-radius:50%;background:linear-gradient(160deg,#77736C,#3A3835);color:#EFEDEA;display:grid;place-items:center;font-weight:700;font-size:15px;flex:none}
 .crn{flex:1;display:grid}
 .crn input{background:none;border:0;padding:2px 0;min-height:0;border-radius:6px}
 .crn .nm{font-weight:700;font-size:17px}.crn .rl{font-size:14px;color:var(--mut)}
@@ -117,7 +117,7 @@ label{position:relative}
 <main>
   <header>
     <a class="mark" href="#" aria-label="Send Shoot Send call sheets">
-      <svg viewBox="0 0 34 18" aria-hidden="true"><path d="M0 0h8l4 18H4z" fill="currentColor"/><path d="M11 0h8l4 18h-8z" fill="#89929F"/><path d="M22 0h8l4 18h-8z" fill="#5E6B85"/></svg>
+      <svg viewBox="0 0 34 18" aria-hidden="true"><path d="M0 0h8l4 18H4z" fill="currentColor"/><path d="M11 0h8l4 18h-8z" fill="#9D9993"/><path d="M22 0h8l4 18h-8z" fill="#77736C"/></svg>
       <div><span>SEND </span><b>SHOOT</b><span> SEND</span></div>
     </a>
     <div class="who" id="who"></div>
