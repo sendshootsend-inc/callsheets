@@ -238,8 +238,9 @@ async function readShotlist(url) {
     const orows = await sheetGet(`'${onset.title.replace(/'/g, "''")}'!A1:Z600`, sid);
     orows.forEach((r, ri) => r.forEach((v, ci) => { const tok = String(v).trim().split(/\s+/)[0]; if (tok && !where.has(tok)) where.set(tok, `${base}${onset.sheetId}&range=${String.fromCharCode(65 + ci)}${ri + 1}`); }));
   } catch {}
-  items.forEach(i => { i.link = (i.code && where.get(i.code)) || (!i.code && where.get(i.n)) || `${base}${tab.sheetId}&range=A${i.row}`; });
-  return {tab: tab.title, items, bySlot: c.day >= 0 && items.some(i => i.slot), openUrl: `https://docs.google.com/spreadsheets/d/${sid}/edit#gid=${(onset || tab).sheetId}`, rowUrl: `https://docs.google.com/spreadsheets/d/${sid}/edit#gid=${tab.sheetId}&range=A{row}`};
+  /* phone: the shot's card on the On set tab (or that tab's top); desktop: the shot's row on the full Shotlist */
+  items.forEach(i => { i.link = (i.code && where.get(i.code)) || (!i.code && where.get(i.n)) || ""; i.full = `${base}${tab.sheetId}&range=A${i.row}`; });
+  return {tab: tab.title, items, bySlot: c.day >= 0 && items.some(i => i.slot), openUrl: `${base}${(onset || tab).sheetId}`, fullUrl: `${base}${tab.sheetId}`, rowUrl: `${base}${tab.sheetId}&range=A{row}`};
 }
 
 /* ---------- Place search (OpenStreetMap / Photon, free) ---------- */
@@ -294,7 +295,7 @@ async function readShotlistCached(url, force) {
 }
 function applyShots(D, res, url) {
   const items = shotsForDay(res, D);
-  D.shots = Object.assign(D.shots || {}, {url, openUrl: res.openUrl, rowUrl: res.rowUrl, items, tab: res.tab, synced: Date.now()});
+  D.shots = Object.assign(D.shots || {}, {url, openUrl: res.openUrl, fullUrl: res.fullUrl, rowUrl: res.rowUrl, items, tab: res.tab, synced: Date.now()});
   return items.length;
 }
 /* sync every day in a shoot from its linked shotlist (a day can point at its own sheet instead) */
