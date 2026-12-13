@@ -87,7 +87,6 @@ window.CallSheet = (() => {
       : `<a href="${esc(a.href)}" ${/^(tel|sms):/.test(a.href) ? "" : 'target="_blank" rel="noopener"'}>${I(a.icon || "map")}<b style="font-weight:400">${esc(a.label)}</b></a>`).join("");
     document.documentElement.classList.add("lock");
     veil.classList.add("on"); veil.setAttribute("aria-hidden", "false");
-    window.Squircle?.apply(veil);
     box.querySelector("a,button").focus({preventScroll: true});
   }
   function openImg(src, cap) {
@@ -116,6 +115,7 @@ window.CallSheet = (() => {
     {label: "Copy number", hint: "", copy: phone}
   ];
 
+  const wxLoads = new Map();
   const groupShots = items => { const m = new Map(); items.forEach(i => { const k = i.chapter || ""; if (!m.has(k)) m.set(k, []); m.get(k).push(i); }); return [...m]; };
   function render(S, root) {
     S = Object.assign({schedule: [], locations: [], crew: [], meeting: {}, weather: {}, producer: {}}, S);
@@ -141,9 +141,10 @@ window.CallSheet = (() => {
     const wall = new Intl.DateTimeFormat("en-CA", {timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
     const nowParts = () => { const o = {}; wall.formatToParts(new Date()).forEach(x => o[x.type] = x.value); return {date: `${o.year}-${o.month}-${o.day}`, min: +o.hour * 60 + +o.minute}; };
     const toMin = t => { const m = String(t || "").match(/(\d{1,2})[:.h](\d{2})/); return m ? +m[1] * 60 + +m[2] : null; };
+    const daysAway = (n = nowParts()) => { const [y, m, d] = n.date.split("-").map(Number); return Math.round((Date.UTC(Y, M - 1, D) - Date.UTC(y, m - 1, d)) / dayMs); };
     const rel = () => {
       if (!hasDate) return "";
-      const n = nowParts(), days = Math.round((Date.UTC(Y, M - 1, D) - Date.UTC(...n.date.split("-").map((v, i) => i === 1 ? v - 1 : +v))) / dayMs);
+      const n = nowParts(), days = daysAway(n);
       if (days > 1) return `In ${days} days`;
       if (days === 1) return "Tomorrow";
       if (days < 0) return "Wrapped";
@@ -158,6 +159,7 @@ window.CallSheet = (() => {
     const legacy = i => i.row && okUrl(S.shots?.rowUrl) ? S.shots.rowUrl.replace("{row}", +i.row) : "";
     const rowLink = i => isPhone ? (okUrl(i.link) || okUrl(S.shots?.openUrl) || legacy(i)) : (okUrl(i.full) || legacy(i) || okUrl(i.link) || okUrl(S.shots?.fullUrl || S.shots?.url));
     const fullLink = () => isPhone ? okUrl(S.shots?.openUrl) || okUrl(S.shots?.url) : okUrl(S.shots?.fullUrl) || okUrl(S.shots?.url) || okUrl(S.shots?.openUrl);
+    const shotCount = () => { const it = S.shots?.items || [], d = it.filter(i => i.done).length; return it.length ? (d ? `${d} of ${it.length} done` : `${it.length} shots`) : ""; };
     const tile = (k, solid) => `<span class="tile${solid ? " solid" : ""}">${I(k)}</span>`;
     const H = (title, icon, small = "") => `<h2><span class="hd"><span class="gl">${I(icon)}</span>${title}</span>${small ? `<small>${small}</small>` : ""}</h2>`;
 
@@ -176,7 +178,7 @@ window.CallSheet = (() => {
       </section></div>` : ""}
       ${S.schedule.length ? `<div class="blk" style="--a:var(--sage)">${H("Today", "clock", S.schedule.length + " items")}<section class="card sched">${S.schedule.map((r, i) => `<div class="row" data-si="${i}"><div class="t">${esc(r.t)}</div><div class="main"><b>${esc(r.what)}</b>${r.where ? `<small>${esc(r.where)}</small>` : ""}</div></div>`).join("")}</section></div>` : ""}
       ${S.locations.length ? `<div class="blk" style="--a:var(--mauve)">${H("Locations", "pin", "Tap for maps")}<section class="card loc">${S.locations.map((l, i) => `<button type="button" class="row" data-loc="${i}">${tile("pin")}<div class="main"><b>${esc(l.name)}</b><small>${esc(l.address || "Address to follow")}</small></div>${l.status ? `<span class="pill ${cls[l.status] || "tbc"}">${esc(l.status)}</span>` : ""}${I("chev")}</button>`).join("")}</section></div>` : ""}
-      ${(S.shots?.items?.length || safeUrl(S.shots?.url)) ? `<div class="blk" style="--a:var(--amber)">${H("Shots today", "camera", S.shots.items?.length ? (S.shots.items.filter(i => i.done).length ? S.shots.items.filter(i => i.done).length + " of " : "") + S.shots.items.length + (S.shots.items.some(i => i.done) ? " done" : " shots") : "")}
+      ${(S.shots?.items?.length || safeUrl(S.shots?.url)) ? `<div class="blk" style="--a:var(--amber)">${H("Shots today", "camera", shotCount())}
         ${groupShots(S.shots.items || []).map(([ch, list]) => `<section class="card shots">${ch ? `<div class="chap">${esc(ch)}</div>` : ""}${list.map(i => `${rowLink(i) ? `<a class="row go" data-sheet href="${esc(rowLink(i))}" target="_blank" rel="noopener" aria-label="Shot ${esc(i.n)}, open in the shotlist">` : `<div class="row">`}${safeUrl(i.img) ? `<${rowLink(i) ? "span" : "button type=\"button\""} class="thumb" data-img="${esc(safeUrl(i.img))}" data-cap="${esc((i.n ? i.n + " · " : "") + (i.product || i.action || ""))}" aria-label="View reference image"><img src="${esc(safeUrl(i.img))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.remove()">${i.done ? `<span class="tk">${I("check")}</span>` : ""}</${rowLink(i) ? "span" : "button"}>` : ""}<span class="num${i.done ? " done" : ""}">${i.done ? I("check") : esc(i.n)}</span><div class="main"><b>${esc(i.product || i.action || "Shot " + i.n)}</b>${i.product && i.action ? `<small>${esc(i.action)}</small>` : ""}${(i.framing || i.type) ? `<small class="tags">${esc([i.framing, i.type].filter(Boolean).join(" · "))}</small>` : ""}</div>${rowLink(i) ? I("chev") + "</a>" : "</div>"}`).join("")}</section>`).join("")}
         ${fullLink() ? `<a class="btn full" data-sheet href="${esc(fullLink())}" target="_blank" rel="noopener">${I("grid")}Open full shotlist</a>` : ""}</div>` : ""}
       ${S.crew.length ? `<div class="blk" style="--a:var(--slate-a)">${H("Crew &amp; talent", "people", "Tap to call")}<section class="card crew">${S.crew.map((p, i) => `<button type="button" class="row" data-p="${i}" ${p.phone ? "" : "disabled"}><span class="av" aria-hidden="true">${esc(initials(p.name))}</span><div class="main"><b>${esc(p.name)}</b><small>${esc(p.role || "")}</small></div><div class="ct">${esc(p.call || S.call || "")}</div></button>`).join("")}</section></div>` : ""}
@@ -190,7 +192,8 @@ window.CallSheet = (() => {
     /* compact nav title + live "now" marker */
     const nav = document.getElementById("navt"); if (nav) nav.textContent = S.title || "";
     const h1 = root.querySelector("#ttl");
-    if (h1 && "IntersectionObserver" in window) { const ob = new IntersectionObserver(([en]) => document.documentElement.classList.toggle("scrolled", !en.isIntersecting && en.boundingClientRect.top < 0), {rootMargin: "-44px 0px 0px 0px"}); ob.observe(h1); }
+    render.ob?.disconnect();
+    if (h1 && "IntersectionObserver" in window) { const ob = render.ob = new IntersectionObserver(([en]) => document.documentElement.classList.toggle("scrolled", !en.isIntersecting && en.boundingClientRect.top < 0), {rootMargin: "-44px 0px 0px 0px"}); ob.observe(h1); }
     const tick = () => {
       const r = root.querySelector("[data-rel]"); if (r) r.textContent = rel();
       const n = nowParts(); if (n.date !== S.date) return;
@@ -198,8 +201,8 @@ window.CallSheet = (() => {
       let cur = -1; mins.forEach((m, i) => { if (m != null && m <= n.min) cur = i; });
       rows.forEach((el, i) => { el.classList.toggle("now", i === cur); el.classList.toggle("past", i < cur); el.querySelector(".now-tag")?.remove(); if (i === cur) el.insertAdjacentHTML("beforeend", '<span class="now-tag">Now</span>'); });
     };
-    tick(); clearInterval(render.iv); render.iv = setInterval(tick, 30000);
-    window.Squircle?.apply(document);
+    tick(); clearInterval(render.iv); render.iv = setInterval(tick, 30000); render.tick = tick;
+    if (!render.vis) { render.vis = 1; document.addEventListener("visibilitychange", () => { if (!document.hidden) render.tick?.(); }); }
 
     root.onclick = e => {
       const im = e.target.closest("[data-img]"); if (im && !im.closest("a")) return openImg(im.dataset.img, im.dataset.cap);
@@ -216,33 +219,43 @@ window.CallSheet = (() => {
       }
     };
 
-    /* live forecast */
+    /* live forecast: show the saved copy straight away, then refresh it */
+    const gen = render.gen = (render.gen || 0) + 1;
     if (!W.place || !hasGeo) return;
     const q = s => root.querySelector(`[data-wx="${s}"]`);
-    const fallback = msg => { q("t").textContent = "–"; q("s").textContent = W.fallback || "Forecast not out yet"; q("x").textContent = msg; q("h").innerHTML = ""; };
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    const away = Math.round((new Date(Y, M - 1, D) - today) / dayMs);
-    if (!hasDate || away < 0 || away > 15) return fallback(away < 0 ? "This shoot day has passed" : "Live forecast appears 16 days before the shoot");
+    const fallback = (head, msg) => { if (gen !== render.gen) return; q("t").textContent = "–"; q("s").textContent = head; q("x").textContent = msg; q("h").innerHTML = ""; };
+    if (!hasDate) return fallback(W.fallback || "Forecast to follow", "");
+    const away = daysAway();
+    if (away < 0) return fallback("No live forecast", "This shoot day has passed");
+    if (away > 15) return fallback(W.fallback || "Forecast not out yet", "Live forecast appears 16 days before the shoot");
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${+W.lat}&longitude=${+W.lon}&timezone=${enc(tz)}&start_date=${S.date}&end_date=${S.date}&wind_speed_unit=mph`
       + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max&hourly=temperature_2m,precipitation_probability,weather_code";
-    const wk = "wx:" + url;
-    const offline = () => { try { const c = JSON.parse(localStorage.getItem(wk) || "null"); if (c) return show(c.j, "saved " + new Date(c.at).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"})); } catch {} fallback("Couldn't load the live forecast"); };
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 10000);
+    const wk = "wx:" + url, clock = t => new Date(t).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"});
     const show = (j, tag) => {
-      const d = j.daily;
-      q("t").textContent = Math.round(d.temperature_2m_max[0]) + "°";
-      q("t").previousElementSibling?.remove();
-      const [ic, col] = wxIcon(d.weather_code[0]); q("t").insertAdjacentHTML("beforebegin", `<span style="color:${col};font-size:2.6rem;display:flex">${I(ic)}</span>`);
+      if (gen !== render.gen) return;   // a newer render owns the page now
+      const d = j.daily, t = q("t");
+      t.textContent = Math.round(d.temperature_2m_max[0]) + "°";
+      if (t.previousElementSibling) t.previousElementSibling.remove();
+      const [ic, col] = wxIcon(d.weather_code[0]); t.insertAdjacentHTML("beforebegin", `<span style="color:${col};font-size:2.6rem;display:flex">${I(ic)}</span>`);
       q("s").textContent = WMO[d.weather_code[0]] || "Mixed";
       q("x").textContent = `Low ${Math.round(d.temperature_2m_min[0])}° · Rain ${d.precipitation_probability_max[0]}% · Wind ${Math.round(d.wind_speed_10m_max[0])} mph · ${tag}`;
-      const h = j.hourly, from = Math.max(0, (parseInt(S.call) || 7) - 1), to = Math.min(23, (st ? +hm(st.set).slice(0, 2) : 20));
+      const h = j.hourly, setH = st ? parseInt(hm(st.set)) : NaN, from = Math.max(0, (parseInt(S.call) || 7) - 1), to = Math.min(23, isNaN(setH) ? 20 : setH);
       q("h").innerHTML = h.time.map((t, i) => [+t.slice(11, 13), i]).filter(([hh]) => hh >= from && hh <= to)
         .map(([hh, i]) => { const [ic, col] = wxIcon(h.weather_code[i]); return `<div class="hr">${String(hh).padStart(2, "0")}<span style="color:${col}">${I(ic)}</span><b>${Math.round(h.temperature_2m[i])}°</b><span>${h.precipitation_probability[i] >= 10 ? h.precipitation_probability[i] + "%" : ""}</span></div>`; }).join("");
     };
-    fetch(url, {signal: ctl.signal}).then(r => r.ok ? r.json() : Promise.reject()).then(j => {
-      clearTimeout(timer); try { localStorage.setItem(wk, JSON.stringify({j, at: Date.now()})); } catch {}
-      show(j, "live");
-    }).catch(() => { clearTimeout(timer); offline(); });
+    let saved = null; try { saved = JSON.parse(localStorage.getItem(wk) || "null"); } catch {}
+    if (saved?.j) show(saved.j, "saved " + clock(saved.at));
+    if (saved && Date.now() - saved.at < 10 * 60e3) return;   // fresh enough, skip the network
+    /* one request per forecast, even when the page re-renders while it is in flight */
+    const req = wxLoads.get(url) || wxLoads.set(url, (async () => {
+      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 10000);
+      try {
+        const r = await fetch(url, {signal: ctl.signal}); if (!r.ok) throw new Error(r.status);
+        const j = await r.json(); try { localStorage.setItem(wk, JSON.stringify({j, at: Date.now()})); } catch {}
+        return j;
+      } finally { clearTimeout(timer); wxLoads.delete(url); }
+    })()).get(url);
+    req.then(j => show(j, "live"), () => { if (!saved?.j) fallback(W.fallback || "Forecast unavailable", "Couldn't load the live forecast. Check your signal."); });
   }
   return {render, esc, intl, digits};
 })();

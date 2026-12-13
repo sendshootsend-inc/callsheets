@@ -9,6 +9,10 @@
 <title>SSS call sheets · Admin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js">
 <style>
 :root{color-scheme:dark;--bg:#0A0D10;--card:#14171D;--line:#262B33;--ink:#EFEDEA;--mut:#89929F;--slate:#5E6B85;--sage:#8BC6A0;--amber:#E2BB71;--blue:#85AED3;--coral:#E39B86}
 *{box-sizing:border-box;min-width:0}
@@ -121,11 +125,11 @@ label{position:relative}
 <div class="toast" id="toast" role="status"></div>
 <datalist id="people"></datalist>
 
-<script src="../assets/config.js"></script>
+<script src="../assets/config.js?v=20261213b"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut, reauthenticateWithPopup } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, serverTimestamp, runTransaction, getCountFromServer } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const app = initializeApp(SSS.firebase);
 const auth = getAuth(app);
@@ -140,9 +144,17 @@ const $ = s => document.querySelector(s);
 const view = $("#view");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const toast = t => { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 2200); };
+const errMsg = er => /offline|unavailable|network/i.test(er?.code || er?.message || "") ? "No connection. Try again when you're back online." : er?.code === "permission-denied" ? "Not allowed. Check you're signed in with the SSS account." : er?.message || "Something went wrong";
+/* run a button's action once at a time, and say so when it fails instead of failing silently */
+const guard = fn => async e => {
+  const b = e?.currentTarget; if (b?.disabled) return; if (b) b.disabled = true;
+  try { await fn(e); } catch (er) { console.error(er); toast(errMsg(er)); } finally { if (b) b.disabled = false; }
+};
+addEventListener("unhandledrejection", e => { console.error(e.reason); toast(errMsg(e.reason)); });
 const slug = s => String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 const rand = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => "abcdefghjkmnpqrstuvwxyz23456789"[b % 31]).join("");
 const base = () => (SSS.siteBase && location.hostname === new URL(SSS.siteBase).hostname) ? SSS.siteBase : location.origin + location.pathname.replace(/admin\/?.*$/, "").replace(/\/$/, "");
+const intl = n => { let d = String(n || "").replace(/[^\d+]/g, ""); if (d.startsWith("+")) return d.slice(1); if (d.startsWith("00")) return d.slice(2); if (d.startsWith("0")) return "44" + d.slice(1); return d; };
 const dayUrl = id => base() + "/s/?" + id;
 const fmtDate = d => { if (!d) return "No date"; const [y, m, dd] = d.split("-").map(Number); return new Date(Date.UTC(y, m - 1, dd, 12)).toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC"}); };
 
@@ -270,7 +282,11 @@ onAuthStateChanged(auth, u => {
   if (u.email !== SSS.admin) return signInView(u.email + " isn't the SSS admin account. Sign out and use the SSS Gmail.");
   route();
 });
-addEventListener("hashchange", () => auth.currentUser && route());
+let here = location.hash;
+addEventListener("hashchange", () => {
+  if (dirty && !confirm("You have unsaved changes on this day. Leave without saving?")) return history.replaceState(null, "", here || "#");
+  if (auth.currentUser) route();
+});
 
 /* ---------- routing ---------- */
 let dirty = false;
@@ -304,11 +320,17 @@ async function syncShoot(shootId, force) {
   const ds = await getDocs(query(collection(db, "days"), where("shootId", "==", shootId)));
   let n = 0;
   for (const d of ds.docs) {
-    const meta = d.data(), D = JSON.parse(meta.data || "{}"); D.shots = D.shots || {items: []};
-    const url = D.shots.own ? D.shots.url : sh.shotlist?.url; if (!url) continue;
+    const D0 = JSON.parse(d.data().data || "{}"), url = D0.shots?.own ? D0.shots.url : sh.shotlist?.url; if (!url) continue;
     const res = await readShotlistCached(url, force);
-    const before = JSON.stringify(D.shots.items || []); applyShots(D, res, url);
-    if (JSON.stringify(D.shots.items) !== before || force) { await updateDoc(doc(db, "days", d.id), {data: JSON.stringify(D), updated: serverTimestamp()}); n++; }
+    /* re-read the day inside a transaction, so a save made while Sheets was loading is never overwritten */
+    if (await runTransaction(db, async tx => {
+      const cur = await tx.get(d.ref); if (!cur.exists()) return false;
+      const D = JSON.parse(cur.data().data || "{}"); D.shots = D.shots || {items: []};
+      if ((D.shots.own ? D.shots.url : sh.shotlist?.url) !== url) return false;
+      const before = JSON.stringify(D.shots.items || []); applyShots(D, res, url);
+      if (JSON.stringify(D.shots.items) === before && !force) return false;
+      tx.update(d.ref, {data: JSON.stringify(D), updated: serverTimestamp()}); return true;
+    })) n++;
   }
   await updateDoc(doc(db, "shoots", shootId), {shotSynced: serverTimestamp()});
   return {days: n};
@@ -329,17 +351,23 @@ async function listSheets() {
 const sheetSelect = (id, cur, list) => `<select id="${id}"><option value="">${cur ? "Keep current" : "Pick a Google Sheet…"}</option>${list.map(f => `<option value="${esc(f.url)}" ${sheetIdOf(f.url) === sheetIdOf(cur) ? "selected" : ""}>${esc(f.name)}</option>`).join("")}<option value="__paste">Paste a link…</option></select>`;
 const ago = t => { if (!t) return "never"; const ms = Date.now() - (t.toMillis ? t.toMillis() : t); const m = Math.round(ms / 60e3); return m < 1 ? "just now" : m < 60 ? m + " min ago" : Math.round(m / 60) + " h ago"; };
 
+/* each screen checks live() after it awaits, so a slow load can't paint over the screen you moved on to */
+let navN = 0;
+const live = n => n === navN;
 function route() {
-  const h = location.hash.slice(1);
+  const h = location.hash.slice(1), n = ++navN;
+  here = location.hash; dirty = false; clearInterval(dayView.iv);
   scrollTo(0, 0);
-  if (h.startsWith("shoot-")) return shootView(h.slice(6));
-  if (h.startsWith("day-")) return dayView(h.slice(4));
-  if (h.startsWith("send-")) return sendView(h.slice(5));
-  return shootsView();
+  const go = h.startsWith("shoot-") ? shootView(h.slice(6), n) : h.startsWith("day-") ? dayView(h.slice(4), n) : h.startsWith("send-") ? sendView(h.slice(5), n) : shootsView(n);
+  go.catch(er => {
+    console.error(er); if (!live(n)) return;
+    view.innerHTML = `<a class="back" href="#">‹ Shoots</a><div class="center"><div><h1>Couldn't load</h1><p>${esc(errMsg(er))}</p><button class="btn" id="rt">Try again</button></div></div>`;
+    $("#rt").onclick = route;
+  });
 }
 
 /* ---------- shoots list ---------- */
-async function shootsView() {
+async function shootsView(n) {
   view.innerHTML = `<h1>Shoots</h1><p class="sub">Each shoot holds its days. Crew get one link per day.</p>
     <div class="panel" id="new" hidden>
       <div class="grid"><label class="w">Shoot name<input id="nn" placeholder="Cheaney SS27"></label><label class="w">Client<input id="nc" placeholder="Cheaney"></label></div>
@@ -350,27 +378,30 @@ async function shootsView() {
     <h2>Archived</h2><div class="card" id="arch"></div>`;
   $("#nb").onclick = () => { $("#new").hidden = false; $("#nb").hidden = true; $("#nn").focus(); };
   $("#cx").onclick = () => { $("#new").hidden = true; $("#nb").hidden = false; };
-  $("#mk").onclick = async () => {
+  $("#mk").onclick = guard(async () => {
     const name = $("#nn").value.trim(); if (!name) return $("#nn").focus();
     const id = slug(name) + "-" + rand(3);
     await setDoc(doc(db, "shoots", id), {name, client: $("#nc").value.trim(), created: serverTimestamp(), archived: false});
     location.hash = "shoot-" + id;
-  };
-  const [shoots, days] = await Promise.all([getDocs(collection(db, "shoots")), getDocs(collection(db, "days"))]);
-  const count = {}; days.forEach(d => { const s = d.data().shootId; count[s] = (count[s] || 0) + 1; });
+  });
+  const shoots = await getDocs(collection(db, "shoots")); if (!live(n)) return;
   const all = shoots.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => (b.created?.seconds || 0) - (a.created?.seconds || 0));
-  const row = s => `<a class="item" href="#shoot-${esc(s.id)}"><div class="m"><b>${esc(s.name)}</b><small>${esc(s.client || "")}${s.client ? " · " : ""}${count[s.id] || 0} day${count[s.id] === 1 ? "" : "s"}</small></div><span aria-hidden="true">›</span></a>`;
+  const row = s => `<a class="item" href="#shoot-${esc(s.id)}"><div class="m"><b>${esc(s.name)}</b><small>${esc(s.client || "")}${s.client ? " · " : ""}<span data-n="${esc(s.id)}">&nbsp;</span></small></div><span aria-hidden="true">›</span></a>`;
   const act = all.filter(s => !s.archived), arc = all.filter(s => s.archived);
   $("#list").innerHTML = act.length ? act.map(row).join("") : `<div class="item"><div class="m"><small>No shoots yet. Create your first one.</small></div></div>`;
   $("#arch").innerHTML = arc.length ? arc.map(row).join("") : `<div class="item"><div class="m"><small>Nothing archived</small></div></div>`;
+  /* day counts come from cheap count queries instead of downloading every day in full */
+  all.forEach(s => getCountFromServer(query(collection(db, "days"), where("shootId", "==", s.id))).then(c => {
+    const k = c.data().count, el = view.querySelector(`[data-n="${CSS.escape(s.id)}"]`); if (el) el.textContent = `${k} day${k === 1 ? "" : "s"}`;
+  }).catch(() => {}));
 }
 
 /* ---------- one shoot ---------- */
-async function shootView(id) {
-  const s = await getDoc(doc(db, "shoots", id));
+async function shootView(id, n = navN) {
+  const [s, ds] = await Promise.all([getDoc(doc(db, "shoots", id)), getDocs(query(collection(db, "days"), where("shootId", "==", id)))]);
+  if (!live(n)) return;
   if (!s.exists()) { view.innerHTML = `<a class="back" href="#">‹ Shoots</a><h1>Not found</h1>`; return; }
   const S = s.data();
-  const ds = await getDocs(query(collection(db, "days"), where("shootId", "==", id)));
   const days = ds.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.day || "").localeCompare(b.day || ""));
   view.innerHTML = `<a class="back" href="#">‹ Shoots</a>
     <h1>${esc(S.name)}</h1><p class="sub">${esc(S.client || "")}</p>
@@ -383,20 +414,20 @@ async function shootView(id) {
     <div class="bar"><button class="btn ghost small" id="ss">Save name</button><button class="btn ghost small" id="ar">${S.archived ? "Unarchive" : "Archive shoot"}</button><span class="confirm" id="delw"><button class="btn danger small" id="del">Delete shoot</button></span></div>
     <p class="hint">Archiving takes all its days offline. Delete removes the shoot and every day in it.</p></div>`;
   const make = async from => {
-    const n = days.length + 1;
-    const blank = {title: S.name, day: "Day " + n, date: "", tz: "Europe/London", version: "v1", call: "08:00", meeting: {name: "Meeting point", address: ""}, lunch: "", breakfast: "", wrap: "",
+    const num = days.length + 1;
+    const blank = {title: S.name, day: "Day " + num, date: "", tz: "Europe/London", version: "v1", call: "08:00", meeting: {name: "Meeting point", address: ""}, lunch: "", breakfast: "", wrap: "",
       weather: {place: "", lat: "", lon: "", fallback: ""}, schedule: [], locations: [], crew: [], notes: "", hospital: "", emergency: "999 in the UK, 112 in the EU",
       producer: {name: "Rihards Sarma", phone: "07597000868"}};
-    const data = from ? Object.assign(JSON.parse(from.data), {day: "Day " + n, version: "v1"}) : blank;
+    const data = from ? Object.assign(JSON.parse(from.data), {day: "Day " + num, version: "v1"}) : blank;
     if (from && data.date) { const [y, m, d] = data.date.split("-").map(Number); data.date = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10); }
     data.shots = {url: S.shotlist?.url || "", items: []};
     if (S.shotlist?.url) try { applyShots(data, await readShotlistCached(S.shotlist.url), S.shotlist.url); } catch {}
-    const did = slug(S.name + " d" + n) + "-" + rand(4);
+    const did = slug(S.name + " d" + num) + "-" + rand(4);
     await setDoc(doc(db, "days", did), {shootId: id, title: data.title, day: data.day, date: data.date || "", published: false, updated: serverTimestamp(), data: JSON.stringify(data)});
     location.hash = "day-" + did;
   };
   const slp = async () => {
-    const cur = S.shotlist?.url || "", list = await listSheets();
+    const cur = S.shotlist?.url || "", list = await listSheets(); if (!live(n)) return;
     $("#slp").innerHTML = `${cur ? `<div class="linked"><b>${esc(S.shotlist.title || "Shotlist")}</b><small>Linked to every day of this shoot · synced ${ago(S.shotSynced)}</small><a href="${esc(cur)}" target="_blank" rel="noopener">Open</a></div>` : `<p class="hint">Link this shoot's shotlist once. Every day pulls its shots automatically (slots tagged "Day 1", "Day 2"…), and stays in sync.</p>`}
       <label>${cur ? "Switch shotlist" : "Shotlist"}${sheetSelect("slsel", cur, list)}</label>
       <label id="slpw" hidden>Google Sheets link<input id="slurl" placeholder="https://docs.google.com/spreadsheets/d/..."></label>
@@ -408,26 +439,26 @@ async function shootView(id) {
       $("#slst").textContent = "Reading shotlist…";
       try { const res = await readShotlistCached(u, true); const title = list.find(f => sheetIdOf(f.url) === sheetIdOf(u))?.name || res.tab;
         await updateDoc(doc(db, "shoots", id), {shotlist: {url: u, title}}); S.shotlist = {url: u, title};
-        const r = await syncShoot(id, true); toast(`Linked. ${r.days} day(s) updated`); shootView(id);
+        const r = await syncShoot(id, true); toast(`Linked. ${r.days} day(s) updated`); if (live(n)) shootView(id, n);
       } catch (er) { $("#slst").textContent = er.message; }
     };
     if ($("#slsync")) $("#slsync").onclick = async () => { $("#slst").textContent = "Syncing…"; try { const r = await syncShoot(id, true); $("#slst").textContent = `Synced, ${r.days} day(s) updated`; } catch (er) { $("#slst").textContent = er.message; } };
   };
-  slp().catch(er => { $("#slp").innerHTML = `<p class="hint">${esc(er.message)}</p>`; });
+  slp().catch(er => { if (live(n)) $("#slp").innerHTML = `<p class="hint">${esc(er.message)}</p>`; });
   if (S.shotlist?.url && (!S.shotSynced || Date.now() - S.shotSynced.toMillis() > 120e3)) syncShoot(id).catch(() => {});
-  $("#nd").onclick = () => make(null);
-  if ($("#dup")) $("#dup").onclick = () => make(days[days.length - 1]);
-  $("#ss").onclick = async () => { await updateDoc(doc(db, "shoots", id), {name: $("#sn").value.trim() || S.name, client: $("#sc").value.trim()}); toast("Saved"); shootView(id); };
-  $("#ar").onclick = async () => {
+  $("#nd").onclick = guard(() => make(null));
+  if ($("#dup")) $("#dup").onclick = guard(() => make(days[days.length - 1]));
+  $("#ss").onclick = guard(async () => { await updateDoc(doc(db, "shoots", id), {name: $("#sn").value.trim() || S.name, client: $("#sc").value.trim()}); toast("Saved"); shootView(id, n); });
+  $("#ar").onclick = guard(async () => {
     const arch = !S.archived;
     await updateDoc(doc(db, "shoots", id), {archived: arch});
     if (arch) await Promise.all(days.map(d => updateDoc(doc(db, "days", d.id), {published: false})));
-    toast(arch ? "Archived, days are offline" : "Unarchived"); shootView(id);
-  };
+    toast(arch ? "Archived, days are offline" : "Unarchived"); shootView(id, n);
+  });
   $("#del").onclick = () => {
     $("#delw").innerHTML = `<span class="hint">Delete ${days.length} day(s) for good?</span><button class="btn danger small" id="dy">Yes, delete</button><button class="btn ghost small" id="dn">No</button>`;
-    $("#dn").onclick = () => shootView(id);
-    $("#dy").onclick = async () => { await Promise.all(days.map(d => deleteDoc(doc(db, "days", d.id)))); await deleteDoc(doc(db, "shoots", id)); location.hash = ""; };
+    $("#dn").onclick = () => shootView(id, n);
+    $("#dy").onclick = guard(async () => { await Promise.all(days.map(d => deleteDoc(doc(db, "days", d.id)))); await deleteDoc(doc(db, "shoots", id)); location.hash = ""; });
   };
 }
 
@@ -440,8 +471,9 @@ const WRAPS = ["After sunset", "16:00", "17:00", "18:00", "19:00", "20:00", "21:
 const NOTES = ["Bring layers and waterproofs. Weather can turn quickly.", "Parking is limited, car share where you can.", "Dress code: neutral, no logos.", "Please be on time, light is tight.", "Bring ID and anything you need for travel.", "No social posting from set until the campaign is live."];
 const CC = {GB: ["Europe/London", "999 in the UK, 112 in the EU"], IE: ["Europe/Dublin", "112 or 999 in Ireland"], ES: ["Europe/Madrid", "112 in Spain and the EU"], FR: ["Europe/Paris", "112 in France and the EU"], PT: ["Europe/Lisbon", "112 in Portugal and the EU"], IT: ["Europe/Rome", "112 in Italy and the EU"], DE: ["Europe/Berlin", "112 in Germany and the EU"], GR: ["Europe/Athens", "112 in Greece and the EU"], NL: ["Europe/Amsterdam", "112 in the Netherlands and the EU"], US: ["America/New_York", "911 in the US"]};
 const TZ = ["Europe/Dublin", "Europe/Amsterdam", "Europe/London", "Europe/Madrid", "Europe/Paris", "Europe/Lisbon", "Europe/Rome", "Europe/Berlin", "Europe/Athens", "America/New_York", "Asia/Dubai"];
-async function dayView(id) {
+async function dayView(id, n = navN) {
   const snap = await getDoc(doc(db, "days", id));
+  if (!live(n)) return;
   if (!snap.exists()) { view.innerHTML = `<a class="back" href="#">‹ Shoots</a><h1>Not found</h1>`; return; }
   const meta = snap.data();
   const D = JSON.parse(meta.data);
@@ -449,6 +481,7 @@ async function dayView(id) {
   D.meeting = D.meeting || {}; D.weather = D.weather || {}; D.producer = D.producer || {}; D.shots = D.shots || {url: "", items: []};
   let published = !!meta.published;
   const shoot = meta.shootId ? (await getDoc(doc(db, "shoots", meta.shootId))).data() : null;
+  if (!live(n)) return;
   const srcUrl = () => D.shots.own ? D.shots.url : (shoot?.shotlist?.url || "");
   let resync = async () => {};
   dirty = false;
@@ -607,7 +640,11 @@ async function dayView(id) {
     if (t.dataset.k) setPath(t.dataset.k, r.name); else D[t.dataset.a][+t.dataset.i][t.dataset.f] = r.name;
     mark();
   }
-  const redraw = () => { const y = scrollY; draw(); scrollTo(0, y); $("#st").textContent = "Unsaved changes"; };
+  const redraw = () => { const y = scrollY; draw(); scrollTo(0, y); if (dirty) $("#st").textContent = "Unsaved changes"; };
+  /* background updates wait until you stop typing, so the form never jumps under your fingers */
+  let pending = false;
+  const typing = () => { const a = document.activeElement; return !!a && view.contains(a) && a.matches("input,textarea,select"); };
+  const softRedraw = () => { if (typing()) pending = true; else { pending = false; redraw(); } };
   function applyGeo(t, r) {
     const g = t.dataset.geo;
     if (g === "meet") { D.meeting.address = r.label; D.meeting.lat = r.lat; D.meeting.lon = r.lon; fillWeather(r); }
@@ -626,7 +663,8 @@ async function dayView(id) {
         if (pin && t.dataset.geo === "loc") { const l = D.locations[+t.dataset.i]; l.lat = pin.lat; l.lon = pin.lon; l.address = `Pin ${pin.lat}, ${pin.lon}`; fillWeather({...pin, name: l.name || "Location", town: ""}); mark(); return redraw(); }
         if (pin && t.dataset.geo === "meet") { D.meeting.lat = pin.lat; D.meeting.lon = pin.lon; D.meeting.address = `Pin ${pin.lat}, ${pin.lon}`; mark(); return redraw(); }
         clearTimeout(sugT);
-        if (t.value.trim().length >= 3) sugT = setTimeout(() => placeSearch(t.value.trim(), near()).then(list => document.activeElement === t && showSug(t, list, r => applyGeo(t, r))).catch(() => {}), 350);
+        const typed = t.value.trim();
+        if (typed.length >= 3) sugT = setTimeout(() => placeSearch(typed, near()).then(list => document.activeElement === t && t.value.trim() === typed && showSug(t, list, r => applyGeo(t, r))).catch(() => {}), 350);
         else closeSug();
         if (t.dataset.geo === "wx") { D.weather.lat = ""; D.weather.lon = ""; }
         if (t.dataset.geo === "loc" && t.dataset.f === "address") { const l = D.locations[+t.dataset.i]; l.lat = ""; l.lon = ""; }
@@ -644,24 +682,28 @@ async function dayView(id) {
     view.onclick = async e => {
       const add = e.target.closest("[data-add]"), rm = e.target.closest("[data-rm]"), nt = e.target.closest("[data-note]");
       if (nt) { const line = NOTES[+nt.dataset.note]; if (!D.notes.includes(line)) { D.notes = (D.notes ? D.notes.trimEnd() + "\n" : "") + line; view.querySelector('[data-k="notes"]').value = D.notes; mark(); } return; }
-      if (add) { const k = add.dataset.add; D[k].push(k === "schedule" ? {t: "", what: "", where: ""} : k === "locations" ? {name: "", address: "", status: "TBC", link: ""} : {name: "", role: "", phone: "", call: ""}); mark(); const y = scrollY; draw(); scrollTo(0, y); $("#st").textContent = "Unsaved changes"; const rs = view.querySelectorAll(`[data-a="${k}"][data-i="${D[k].length - 1}"]`); rs[k === "schedule" ? 0 : 0]?.focus(); }
-      if (rm) { D[rm.dataset.rm].splice(+rm.dataset.i, 1); mark(); const y = scrollY; draw(); scrollTo(0, y); $("#st").textContent = "Unsaved changes"; }
+      if (add) { const k = add.dataset.add; D[k].push(k === "schedule" ? {t: "", what: "", where: ""} : k === "locations" ? {name: "", address: "", status: "TBC", link: ""} : {name: "", role: "", phone: "", call: ""}); mark(); redraw(); view.querySelector(`[data-a="${k}"][data-i="${D[k].length - 1}"]`)?.focus(); }
+      if (rm) { D[rm.dataset.rm].splice(+rm.dataset.i, 1); mark(); redraw(); }
     };
     $("#pub").onchange = e => { published = e.target.checked; mark(); };
     $("#sv").onclick = save;
     $("#aeh").onclick = async () => {
-      const n = near(); const inp = view.querySelector('[data-geo="hosp"]');
-      if (!n) { toast("Add a location or meeting point first"); return inp.focus(); }
-      try { const list = await placeSearch("hospital", n, "amenity:hospital"); inp.focus(); showSug(inp, list, r => applyGeo(inp, r)); if (!list.length) toast("No hospitals found nearby"); } catch { toast("Search failed"); }
+      const at = near(); const inp = view.querySelector('[data-geo="hosp"]');
+      if (!at) { toast("Add a location or meeting point first"); return inp.focus(); }
+      try { const list = await placeSearch("hospital", at, "amenity:hospital"); inp.focus(); showSug(inp, list, r => applyGeo(inp, r)); if (!list.length) toast("No hospitals found nearby"); } catch { toast("Search failed"); }
     };
-    view.onfocusout = e => { if (e.target.dataset?.geo || e.target.dataset?.sug) setTimeout(() => { if (!view.querySelector(".sug")?.contains(document.activeElement)) closeSug(); }, 150); };
+    view.onfocusout = e => {
+      if (e.target.dataset?.geo || e.target.dataset?.sug) setTimeout(() => { if (!view.querySelector(".sug")?.contains(document.activeElement)) closeSug(); }, 150);
+      if (pending) setTimeout(() => { if (pending && live(n) && !typing()) softRedraw(); }, 400);
+    };
     resync = async (force, quiet) => {
       const u = srcUrl(); if (!u) return;
       if (!quiet) $("#sht").textContent = "Syncing…";
-      try { const res = await readShotlistCached(u, force); const before = JSON.stringify(D.shots.items); const n = applyShots(D, res, u);
-        if (JSON.stringify(D.shots.items) !== before) { mark(); }
-        if (!quiet || JSON.stringify(D.shots.items) !== before) { const y = scrollY; draw(); scrollTo(0, y); $("#sht").textContent = n ? `${n} shots for ${D.day || "today"}` : `No slots mention "${D.day}". Choose slots to pick them by hand.`; if (dirty) $("#st").textContent = "Unsaved changes"; }
-      } catch (er) { $("#sht").textContent = er.message; }
+      try { const res = await readShotlistCached(u, force); if (!live(n)) return;
+        const before = JSON.stringify(D.shots.items), k = applyShots(D, res, u), changed = JSON.stringify(D.shots.items) !== before;
+        if (changed) mark();
+        if (!quiet || changed) { quiet ? softRedraw() : redraw(); const el = $("#sht"); if (el) el.textContent = k ? `${k} shots for ${D.day || "today"}` : `No slots mention "${D.day}". Choose slots to pick them by hand.`; }
+      } catch (er) { if (live(n) && $("#sht")) $("#sht").textContent = errMsg(er); }
     };
     $("#dsync").onclick = () => resync(true);
     $("#dgrp").onclick = async () => {
@@ -681,17 +723,16 @@ async function dayView(id) {
     };
     $("#pk-open").onclick = openPicker;
     $("#nw-cx").onclick = () => { $("#nwp").hidden = true; };
-    if ($("#reload")) $("#reload").onclick = async () => { $("#cstat").textContent = "Loading network"; try { const l = await loadContacts(true); $("#cstat").textContent = l.length + " contacts loaded from SSS Network"; } catch (er) { $("#cstat").textContent = "Couldn't read the SSS Network sheet. Check the Sheets API is enabled."; } };
     $("#nw-save").onclick = async () => {
       const c = {name: $("#nw-name").value.trim(), role: $("#nw-role").value.trim(), phone: $("#nw-phone").value.trim(), email: $("#nw-email").value.trim(), cat: $("#nw-cat").value};
       if (!c.name) return $("#nw-name").focus();
       try { await addContact(c); toast(c.name + " added to SSS Network"); } catch { toast("Couldn't write to the sheet, added to this day only"); }
-      D.crew.push({name: c.name, role: c.role, phone: c.phone, call: ""}); mark(); const y = scrollY; draw(); scrollTo(0, y); $("#st").textContent = "Unsaved changes";
+      D.crew.push({name: c.name, role: c.role, phone: c.phone, call: ""}); mark(); redraw();
     };
     $("#ddel").onclick = () => {
       $("#dz").innerHTML = `<span class="hint">Delete this day for good? Its link stops working.</span><button class="btn danger small" id="dy">Yes, delete</button><button class="btn ghost small" id="dn">No</button>`;
-      $("#dn").onclick = () => { const y = scrollY; draw(); scrollTo(0, y); };
-      $("#dy").onclick = async () => { await deleteDoc(doc(db, "days", id)); dirty = false; location.hash = "shoot-" + meta.shootId; };
+      $("#dn").onclick = redraw;
+      $("#dy").onclick = guard(async () => { await deleteDoc(doc(db, "days", id)); dirty = false; location.hash = "shoot-" + meta.shootId; });
     };
     const c = $("#cstat"); if (c) c.textContent = contactsErr ? "Network not loaded: " + contactsErr.message : contacts.length ? contacts.length + " people in your SSS Network." : "";
   }
@@ -700,22 +741,21 @@ async function dayView(id) {
     D.crew = D.crew.filter(p => p.name.trim()); D.schedule = D.schedule.filter(r => r.t || r.what); D.locations = D.locations.filter(l => l.name || l.address);
     try {
       await updateDoc(doc(db, "days", id), {title: D.title || "", day: D.day || "", date: D.date || "", published, updated: serverTimestamp(), data: JSON.stringify(D)});
-      dirty = false; const y = scrollY; draw(); scrollTo(0, y); $("#st").textContent = published ? "Saved and live" : "Saved as draft"; toast("Saved");
-    } catch (er) { $("#st").textContent = "Save failed. Check your connection and try again."; }
+      dirty = false; redraw(); $("#st").textContent = published ? "Saved and live" : "Saved as draft"; toast("Saved");
+    } catch (er) { console.error(er); $("#st").textContent = "Save failed. " + errMsg(er); }
     $("#sv").disabled = false;
   }
   draw();
   resync(false, true);
-  clearInterval(dayView.iv); dayView.iv = setInterval(() => { if (location.hash === "#day-" + id) resync(true, true); else clearInterval(dayView.iv); }, 5 * 60e3);
+  clearInterval(dayView.iv); dayView.iv = setInterval(() => { if (!live(n)) clearInterval(dayView.iv); else if (!document.hidden) resync(true, true); }, 5 * 60e3);
 }
 
 /* ---------- send ---------- */
-async function sendView(id) {
-  const snap = await getDoc(doc(db, "days", id));
+async function sendView(id, n) {
+  const snap = await getDoc(doc(db, "days", id)); if (!live(n)) return;
   if (!snap.exists()) { view.innerHTML = `<a class="back" href="#">‹ Shoots</a><h1>Not found</h1>`; return; }
   const meta = snap.data(), D = JSON.parse(meta.data), url = dayUrl(id);
   const msg = `${D.title} ${D.day ? "· " + D.day : ""}${D.date ? " (" + fmtDate(D.date) + ")" : ""}: call sheet with call time, location and contacts. Please confirm you've got it 👍\n${url}`;
-  const intl = n => { let d = String(n || "").replace(/[^\d+]/g, ""); if (d.startsWith("+")) return d.slice(1); if (d.startsWith("00")) return d.slice(2); if (d.startsWith("0")) return "44" + d.slice(1); return d; };
   const withPhone = (D.crew || []).filter(p => p.phone);
   view.innerHTML = `<a class="back" href="#day-${esc(id)}">‹ ${esc(D.day || "Day")}</a>
     <h1>Send</h1><p class="sub">${esc(D.title)} · ${esc(fmtDate(D.date))}</p>
