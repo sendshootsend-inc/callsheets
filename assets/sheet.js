@@ -24,6 +24,21 @@ window.CallSheet = (() => {
     const s = set(-0.833), g = set(6);
     return {rise: toDate(Jnoon - (s - Jnoon)), set: toDate(s), gm: toDate(Jnoon - (g - Jnoon)), ge: toDate(g)};
   }
+  /* where the sun is (azimuth from north, height above the horizon), same maths as SunCalc */
+  function sunPos(date, lat, lng) {
+    const lw = rad * -lng, phi = rad * lat, d = date.valueOf() / dayMs - 0.5 + J1970 - J2000;
+    const Ma = rad * (357.5291 + 0.98560028 * d);
+    const L = Ma + rad * (1.9148 * Math.sin(Ma) + 0.02 * Math.sin(2 * Ma) + 0.0003 * Math.sin(3 * Ma)) + rad * 102.9372 + Math.PI;
+    const dec = Math.asin(Math.sin(ob) * Math.sin(L)), ra = Math.atan2(Math.sin(L) * Math.cos(ob), Math.cos(L));
+    const H = rad * (280.16 + 360.9856235 * d) - lw - ra;
+    const az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi));
+    return {az: (az / rad + 540) % 360, alt: Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H)) / rad};
+  }
+  const PTS = "N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW".split(" ");
+  const compass = a => PTS[Math.round(a / 22.5) % 16];
+  /* the phone's own weather emoji, moon at night */
+  const EMO = (c, day = true) => c <= 1 ? (day ? (c ? "🌤️" : "☀️") : "🌙") : c === 2 ? (day ? "⛅" : "☁️") : c === 3 ? "☁️" : c === 45 || c === 48 ? "🌫️"
+    : c >= 95 ? "⛈️" : (c >= 71 && c <= 77) || c === 85 || c === 86 ? "🌨️" : c >= 80 ? (day ? "🌦️" : "🌧️") : c >= 61 ? "🌧️" : (day ? "🌦️" : "🌧️");
   const WMO = {0:"Clear",1:"Mostly clear",2:"Partly cloudy",3:"Overcast",45:"Fog",48:"Fog",51:"Light drizzle",53:"Drizzle",55:"Heavy drizzle",61:"Light rain",63:"Rain",65:"Heavy rain",66:"Freezing rain",67:"Freezing rain",71:"Light snow",73:"Snow",75:"Heavy snow",80:"Showers",81:"Showers",82:"Heavy showers",95:"Thunderstorms",96:"Thunderstorms",99:"Thunderstorms"};
 
   /* ---- icons (SF Symbols style, drawn inline) ---- */
@@ -55,7 +70,6 @@ window.CallSheet = (() => {
     storm: '<path d="M7 14a4.5 4.5 0 0 1-.4-9 6 6 0 0 1 11.4 2A3.5 3.5 0 0 1 17.5 14Z"/><path d="m12.5 14-2 3.5h3l-2 3.5"/>'
   };
   const I = (k, c = "i") => k === "chev" ? `<svg class="chev" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P.chev}</svg>` : `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${P[k]}</svg>`;
-  const wxIcon = c => c === 0 || c === 1 ? ["sun", "var(--amber)"] : c === 2 ? ["pcloud", "var(--mut)"] : c === 3 ? ["cloud", "var(--mut)"] : c === 45 || c === 48 ? ["fog", "var(--mut)"] : c >= 95 ? ["storm", "var(--amber)"] : c >= 71 && c <= 77 ? ["snow", "var(--ink)"] : ["rain", "var(--blue)"];
 
   /* ---- action sheet (one per page) ---- */
   let veil, lastFocus;
@@ -115,7 +129,22 @@ window.CallSheet = (() => {
     {label: "Copy number", hint: "", copy: phone}
   ];
 
-  const wxLoads = new Map();
+  /* forecasts and tides: one request per URL, a saved copy shown at once, refreshed after 10 min */
+  const wxLoads = new Map(), picked = new Map();
+  const saved = url => { try { return JSON.parse(localStorage.getItem("wx:" + url) || "null"); } catch { return null; } };
+  const getJSON = url => wxLoads.get(url) || wxLoads.set(url, (async () => {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 10000);
+    try {
+      const r = await fetch(url, {signal: ctl.signal}); if (!r.ok) throw new Error(r.status);
+      const j = await r.json(); try { localStorage.setItem("wx:" + url, JSON.stringify({j, at: Date.now()})); } catch {}
+      return j;
+    } finally { clearTimeout(timer); wxLoads.delete(url); }
+  })()).get(url);
+  const use = (url, fn, fail) => {
+    const c = saved(url); if (c?.j) fn(c.j, c.at);
+    if (c && Date.now() - c.at < 10 * 60e3) return;
+    getJSON(url).then(j => fn(j, 0), () => { if (!c?.j) fail?.(); });
+  };
   const groupShots = items => { const m = new Map(); items.forEach(i => { const k = i.chapter || ""; if (!m.has(k)) m.set(k, []); m.get(k).push(i); }); return [...m]; };
   function render(S, root) {
     S = Object.assign({schedule: [], locations: [], crew: [], meeting: {}, weather: {}, producer: {}}, S);
@@ -130,9 +159,13 @@ window.CallSheet = (() => {
     const ver = document.getElementById("ver"); if (ver) ver.textContent = S.version || "";
     document.title = (S.title || "Call sheet") + (S.day ? " · " + S.day : "") + " call sheet";
 
-    const st = hasDate && hasGeo ? sunTimes(noon, +W.lat, +W.lon) : null;
+    /* weather follows the day's locations (cancelled ones left out), then the admin's weather place, then the meeting point */
+    const places = [];
+    const addPlace = (name, o) => { if (!hasLL(o)) return; const lat = +o.lat, lon = +o.lon; if (!places.some(p => Math.abs(p.lat - lat) < .02 && Math.abs(p.lon - lon) < .02)) places.push({name: name || "Location", lat, lon}); };
+    S.locations.filter(l => l.status !== "Cancelled").forEach(l => addPlace(l.name, l));
+    if (hasGeo) addPlace(W.place, W);
+    if (!places.length) addPlace(S.meeting.name || "Meeting point", S.meeting);
     const chips = [];
-    if (st) chips.push(["Sunrise", hm(st.rise)], ["Sunset", hm(st.set)], ["Golden hour am", "until " + hm(st.gm), 1], ["Golden hour pm", "from " + hm(st.ge), 1]);
     if (S.lunch) chips.push(["Lunch", S.lunch]);
     if (S.breakfast) chips.push(["Breakfast", S.breakfast]);
     if (S.wrap) chips.push(["Est. wrap", S.wrap]);
@@ -170,20 +203,21 @@ window.CallSheet = (() => {
         <div><div class="lab"><span>General call</span><em data-rel>${esc(rel())}</em></div><div class="call">${esc(S.call || "TBC")}</div></div>
         ${S.meeting.address ? `<div class="meet"><div><div class="lab">${esc(S.meeting.name || "Meeting point")}</div><b>${esc(S.meeting.address)}</b></div><button class="btn" data-act="meet" type="button">${I("pin")}Get directions</button></div>` : ""}
       </section>
-      ${(W.place || chips.length) ? `<div class="blk" style="--a:var(--blue)">${H("Weather", "pcloud", esc(W.place || ""))}
+      ${(places.length || W.place || chips.length) ? `<div class="blk">${H("Weather", "pcloud", '<span data-wx="where"></span>')}
       <section class="wx">
-        ${W.place ? `<div class="wxtop"><div class="wxt" data-wx="t"><span class="sk"></span></div><div class="wxd"><b data-wx="s">${hasGeo ? "Loading forecast" : esc(W.fallback || "Forecast to follow")}</b><small data-wx="x"></small></div></div><div class="hours" data-wx="h"></div>` : ""}
-        ${chips.length ? `<div class="sun">${chips.map(([k, v, g]) => `<div class="chip${g ? " gold" : ""}"><small>${esc(k)}</small><strong>${esc(v)}</strong></div>`).join("")}</div>` : ""}
-        ${W.place ? `<div class="links">${[["Met Office", "https://www.google.com/search?q=" + enc("Met Office forecast " + W.place)], ["AccuWeather", "https://www.accuweather.com/en/search-locations?query=" + enc(W.place)], ["Tides", "https://www.google.com/search?q=" + enc("tide times " + W.place)]].map(([t, h]) => `<a href="${h}" target="_blank" rel="noopener">${t}</a>`).join("")}</div>` : ""}
+        ${places.length > 1 ? `<div class="wxp" role="tablist" aria-label="Weather for">${places.map((p, i) => `<button type="button" role="tab" data-wxp="${i}">${esc(p.name)}</button>`).join("")}</div>` : ""}
+        ${places.length ? `<div class="wxb" data-wx="body"></div>` : W.place ? `<div class="wxtop"><div class="wxt">–</div><div class="wxd"><b>${esc(W.fallback || "Forecast to follow")}</b><small>${esc(W.place)}</small></div></div>` : ""}
+        ${chips.length ? `<div class="sun">${chips.map(([k, v]) => `<div class="chip"><small>${esc(k)}</small><strong>${esc(v)}</strong></div>`).join("")}</div>` : ""}
+        <div class="links" data-wx="links"></div>
       </section></div>` : ""}
-      ${S.schedule.length ? `<div class="blk" style="--a:var(--sage)">${H("Today", "clock", S.schedule.length + " items")}<section class="card sched">${S.schedule.map((r, i) => `<div class="row" data-si="${i}"><div class="t">${esc(r.t)}</div><div class="main"><b>${esc(r.what)}</b>${r.where ? `<small>${esc(r.where)}</small>` : ""}</div></div>`).join("")}</section></div>` : ""}
-      ${S.locations.length ? `<div class="blk" style="--a:var(--mauve)">${H("Locations", "pin", "Tap for maps")}<section class="card loc">${S.locations.map((l, i) => `<button type="button" class="row" data-loc="${i}">${tile("pin")}<div class="main"><b>${esc(l.name)}</b><small>${esc(l.address || "Address to follow")}</small></div>${l.status ? `<span class="pill ${cls[l.status] || "tbc"}">${esc(l.status)}</span>` : ""}${I("chev")}</button>`).join("")}</section></div>` : ""}
-      ${(S.shots?.items?.length || safeUrl(S.shots?.url)) ? `<div class="blk" style="--a:var(--amber)">${H("Shots today", "camera", shotCount())}
+      ${S.schedule.length ? `<div class="blk">${H("Today", "clock", S.schedule.length + " items")}<section class="card sched">${S.schedule.map((r, i) => `<div class="row" data-si="${i}"><div class="t">${esc(r.t)}</div><div class="main"><b>${esc(r.what)}</b>${r.where ? `<small>${esc(r.where)}</small>` : ""}</div></div>`).join("")}</section></div>` : ""}
+      ${S.locations.length ? `<div class="blk">${H("Locations", "pin", "Tap for maps")}<section class="card loc">${S.locations.map((l, i) => `<button type="button" class="row" data-loc="${i}">${tile("pin")}<div class="main"><b>${esc(l.name)}</b><small>${esc(l.address || "Address to follow")}</small></div>${l.status ? `<span class="pill ${cls[l.status] || "tbc"}">${esc(l.status)}</span>` : ""}${I("chev")}</button>`).join("")}</section></div>` : ""}
+      ${(S.shots?.items?.length || safeUrl(S.shots?.url)) ? `<div class="blk">${H("Shots today", "camera", shotCount())}
         ${groupShots(S.shots.items || []).map(([ch, list]) => `<section class="card shots">${ch ? `<div class="chap">${esc(ch)}</div>` : ""}${list.map(i => `${rowLink(i) ? `<a class="row go" data-sheet href="${esc(rowLink(i))}" target="_blank" rel="noopener" aria-label="Shot ${esc(i.n)}, open in the shotlist">` : `<div class="row">`}${safeUrl(i.img) ? `<${rowLink(i) ? "span" : "button type=\"button\""} class="thumb" data-img="${esc(safeUrl(i.img))}" data-cap="${esc((i.n ? i.n + " · " : "") + (i.product || i.action || ""))}" aria-label="View reference image"><img src="${esc(safeUrl(i.img))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.remove()">${i.done ? `<span class="tk">${I("check")}</span>` : ""}</${rowLink(i) ? "span" : "button"}>` : ""}<span class="num${i.done ? " done" : ""}">${i.done ? I("check") : esc(i.n)}</span><div class="main"><b>${esc(i.product || i.action || "Shot " + i.n)}</b>${i.product && i.action ? `<small>${esc(i.action)}</small>` : ""}${(i.framing || i.type) ? `<small class="tags">${esc([i.framing, i.type].filter(Boolean).join(" · "))}</small>` : ""}</div>${rowLink(i) ? I("chev") + "</a>" : "</div>"}`).join("")}</section>`).join("")}
         ${fullLink() ? `<a class="btn full" data-sheet href="${esc(fullLink())}" target="_blank" rel="noopener">${I("grid")}Open full shotlist</a>` : ""}</div>` : ""}
-      ${S.crew.length ? `<div class="blk" style="--a:var(--slate-a)">${H("Crew &amp; talent", "people", "Tap to call")}<section class="card crew">${S.crew.map((p, i) => `<button type="button" class="row" data-p="${i}" ${p.phone ? "" : "disabled"}><span class="av" aria-hidden="true">${esc(initials(p.name))}</span><div class="main"><b>${esc(p.name)}</b><small>${esc(p.role || "")}</small></div><div class="ct">${esc(p.call || S.call || "")}</div></button>`).join("")}</section></div>` : ""}
-      ${S.notes ? `<div class="blk" style="--a:var(--mut)">${H("Notes", "note")}<section class="note">${esc(S.notes)}</section></div>` : ""}
-      <div class="blk" style="--a:var(--coral)">${H("Safety", "cross")}<section class="card safe">
+      ${S.crew.length ? `<div class="blk">${H("Crew &amp; talent", "people", "Tap to call")}<section class="card crew">${S.crew.map((p, i) => `<button type="button" class="row" data-p="${i}" ${p.phone ? "" : "disabled"}><span class="av" aria-hidden="true">${esc(initials(p.name))}</span><div class="main"><b>${esc(p.name)}</b><small>${esc(p.role || "")}</small></div><div class="ct">${esc(p.call || S.call || "")}</div></button>`).join("")}</section></div>` : ""}
+      ${S.notes ? `<div class="blk">${H("Notes", "note")}<section class="note">${esc(S.notes)}</section></div>` : ""}
+      <div class="blk safety">${H("Safety", "cross")}<section class="card safe">
         ${S.hospital ? `<button type="button" class="row" data-act="hosp">${tile("cross")}<div class="main"><b>Nearest A&amp;E</b><small>${esc(S.hospital)}</small></div>${I("chev")}</button>` : ""}
         <a class="row" href="tel:${tel}">${tile("sos", 1)}<div class="main"><b>Emergency</b><small>${esc(S.emergency || "999 in the UK, 112 in the EU")}</small></div>${I("phone")}</a>
       </section></div>
@@ -196,6 +230,7 @@ window.CallSheet = (() => {
     if (h1 && "IntersectionObserver" in window) { const ob = render.ob = new IntersectionObserver(([en]) => document.documentElement.classList.toggle("scrolled", !en.isIntersecting && en.boundingClientRect.top < 0), {rootMargin: "-44px 0px 0px 0px"}); ob.observe(h1); }
     const tick = () => {
       const r = root.querySelector("[data-rel]"); if (r) r.textContent = rel();
+      if (render.wxHour != null && render.wxHour !== Math.floor(nowParts().min / 60)) render.paint?.();
       const n = nowParts(); if (n.date !== S.date) return;
       const rows = [...root.querySelectorAll(".sched .row")], mins = S.schedule.map(x => toMin(x.t));
       let cur = -1; mins.forEach((m, i) => { if (m != null && m <= n.min) cur = i; });
@@ -205,6 +240,7 @@ window.CallSheet = (() => {
     if (!render.vis) { render.vis = 1; document.addEventListener("visibilitychange", () => { if (!document.hidden) render.tick?.(); }); }
 
     root.onclick = e => {
+      const wp = e.target.closest("[data-wxp]"); if (wp) { navigator.vibrate?.(8); return render.paint?.(+wp.dataset.wxp); }
       const im = e.target.closest("[data-img]"); if (im && !im.closest("a")) return openImg(im.dataset.img, im.dataset.cap);
       const a = e.target.closest("[data-act],[data-loc],[data-p]"); if (!a || a.disabled) return;
       navigator.vibrate?.(8);
@@ -219,43 +255,96 @@ window.CallSheet = (() => {
       }
     };
 
-    /* live forecast: show the saved copy straight away, then refresh it */
+    /* ---- weather, sun and tides for the picked place ---- */
     const gen = render.gen = (render.gen || 0) + 1;
-    if (!W.place || !hasGeo) return;
-    const q = s => root.querySelector(`[data-wx="${s}"]`);
-    const fallback = (head, msg) => { if (gen !== render.gen) return; q("t").textContent = "–"; q("s").textContent = head; q("x").textContent = msg; q("h").innerHTML = ""; };
-    if (!hasDate) return fallback(W.fallback || "Forecast to follow", "");
-    const away = daysAway();
-    if (away < 0) return fallback("No live forecast", "This shoot day has passed");
-    if (away > 15) return fallback(W.fallback || "Forecast not out yet", "Live forecast appears 16 days before the shoot");
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${+W.lat}&longitude=${+W.lon}&timezone=${enc(tz)}&start_date=${S.date}&end_date=${S.date}&wind_speed_unit=mph`
-      + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max&hourly=temperature_2m,precipitation_probability,weather_code";
-    const wk = "wx:" + url, clock = t => new Date(t).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"});
-    const show = (j, tag) => {
-      if (gen !== render.gen) return;   // a newer render owns the page now
-      const d = j.daily, t = q("t");
-      t.textContent = Math.round(d.temperature_2m_max[0]) + "°";
-      if (t.previousElementSibling) t.previousElementSibling.remove();
-      const [ic, col] = wxIcon(d.weather_code[0]); t.insertAdjacentHTML("beforebegin", `<span style="color:${col};font-size:2.6rem;display:flex">${I(ic)}</span>`);
-      q("s").textContent = WMO[d.weather_code[0]] || "Mixed";
-      q("x").textContent = `Low ${Math.round(d.temperature_2m_min[0])}° · Rain ${d.precipitation_probability_max[0]}% · Wind ${Math.round(d.wind_speed_10m_max[0])} mph · ${tag}`;
-      const h = j.hourly, setH = st ? parseInt(hm(st.set)) : NaN, from = Math.max(0, (parseInt(S.call) || 7) - 1), to = Math.min(23, isNaN(setH) ? 20 : setH);
-      q("h").innerHTML = h.time.map((t, i) => [+t.slice(11, 13), i]).filter(([hh]) => hh >= from && hh <= to)
-        .map(([hh, i]) => { const [ic, col] = wxIcon(h.weather_code[i]); return `<div class="hr">${String(hh).padStart(2, "0")}<span style="color:${col}">${I(ic)}</span><b>${Math.round(h.temperature_2m[i])}°</b><span>${h.precipitation_probability[i] >= 10 ? h.precipitation_probability[i] + "%" : ""}</span></div>`; }).join("");
+    render.paint = null; render.wxHour = null;
+    const body = root.querySelector('[data-wx="body"]');
+    if (!body) return;
+    const key = S.date + "|" + places.map(p => p.name).join("|");
+    const q = s => body.querySelector(`[data-wx="${s}"]`);
+    const clock = t => new Date(t).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"});
+    const wallMin = t => +t.slice(11, 13) * 60 + +t.slice(14, 16);   // API times are already in the shoot's time zone
+    const mm = m => { m = Math.round(m); return `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
+    const arrow = a => `<svg class="i az" viewBox="0 0 24 24" style="transform:rotate(${Math.round(a)}deg)" aria-hidden="true"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5"/></svg>`;
+    const paint = (i = picked.get(key) || 0) => {
+      if (gen !== render.gen) return;
+      i = Math.min(Math.max(0, i), places.length - 1); picked.set(key, i);
+      render.wxHour = null;
+      const p = places[i], away = hasDate ? daysAway() : null, onDay = away === 0;
+      const mine = () => gen === render.gen && picked.get(key) === i;
+      root.querySelectorAll("[data-wxp]").forEach(b => b.setAttribute("aria-selected", String(+b.dataset.wxp === i)));
+      const where = root.querySelector('[data-wx="where"]'); if (where) where.textContent = places.length > 1 ? "" : p.name;
+
+      /* sun: times plus the compass direction the light comes from */
+      const st = hasDate ? sunTimes(noon, p.lat, p.lon) : null;
+      let tiles = "";
+      if (st && !isNaN(st.rise) && !isNaN(st.set)) {
+        const dir = d => { const s = sunPos(d, p.lat, p.lon); return `<span class="azl">${arrow(s.az)}${compass(s.az)} ${Math.round(s.az)}°</span>`; };
+        const T = (k, v, d, gold) => `<div class="chip${gold ? " gold" : ""}"><small>${k}</small><strong>${v}</strong>${d || ""}</div>`;
+        const sn = new Date((st.rise.valueOf() + st.set.valueOf()) / 2), top = sunPos(sn, p.lat, p.lon), len = Math.round((st.set - st.rise) / 6e4);
+        tiles = T("Sunrise", hm(st.rise), dir(st.rise)) + T("Sunset", hm(st.set), dir(st.set))
+          + T("Golden hour am", "until " + hm(st.gm), dir(st.gm), 1) + T("Golden hour pm", "from " + hm(st.ge), dir(st.ge), 1)
+          + T("Sun highest", hm(sn), `<span class="azl">${Math.max(0, Math.round(top.alt))}° up, ${compass(top.az)}</span>`)
+          + T("Daylight", `${Math.floor(len / 60)} h ${len % 60} min`);
+      }
+      body.innerHTML = `<div class="wxtop"><div class="wxe" data-wx="e" aria-hidden="true"></div><div class="wxt" data-wx="t"><span class="sk"></span></div><div class="wxd"><b data-wx="s">Loading forecast</b><small data-wx="x"></small></div></div>
+        <div class="hours" data-wx="h"></div>${tiles ? `<div class="sun">${tiles}</div>` : ""}<div class="tides" data-wx="tide"></div>`;
+      const links = root.querySelector('[data-wx="links"]');
+      if (links) links.innerHTML = [["Met Office", "https://www.google.com/search?q=" + enc("Met Office forecast " + p.name)], ["AccuWeather", "https://www.accuweather.com/en/search-locations?query=" + enc(p.name)], ["Tide tables", "https://www.google.com/search?q=" + enc("tide times " + p.name)]]
+        .map(([t, h]) => `<a href="${h}" target="_blank" rel="noopener">${t}</a>`).join("");
+
+      const fallback = (head, msg) => { if (!mine()) return; q("e").textContent = ""; q("t").textContent = "–"; q("s").textContent = head; q("x").textContent = msg; q("h").innerHTML = ""; };
+      if (!hasDate) return fallback(W.fallback || "Forecast to follow", "");
+      if (away < 0) return fallback("No live forecast", "This shoot day has passed");
+      if (away > 15) return fallback(W.fallback || "Forecast not out yet", "Live forecast appears 16 days before the shoot");
+
+      /* forecast: on the day, now and the next 3 hours; before it, call time and the 3 hours after */
+      const base = `latitude=${p.lat}&longitude=${p.lon}&timezone=${enc(tz)}&start_date=${S.date}&end_date=${S.date}`;
+      const furl = `https://api.open-meteo.com/v1/forecast?${base}&wind_speed_unit=mph`
+        + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max&hourly=temperature_2m,precipitation_probability,weather_code,is_day"
+        + (onDay ? "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day" : "");
+      const show = (j, at) => {
+        if (!mine()) return;
+        const d = j.daily, h = j.hourly, c = onDay && j.current, tag = at ? " · saved " + clock(at) : "";
+        const startH = onDay ? Math.floor(nowParts().min / 60) : Math.floor((toMin(S.call) ?? 420) / 60);
+        if (onDay) render.wxHour = startH;
+        const idx = h.time.findIndex(t => +t.slice(11, 13) === startH);
+        const four = idx < 0 ? [] : [0, 1, 2, 3].map(k => idx + k).filter(k => k < h.time.length);
+        if (c) {
+          q("e").textContent = EMO(c.weather_code, !!c.is_day); q("t").textContent = Math.round(c.temperature_2m) + "°";
+          q("s").textContent = "Now · " + (WMO[c.weather_code] || "Mixed");
+          q("x").textContent = `Feels ${Math.round(c.apparent_temperature)}° · Rain ${h.precipitation_probability[idx] ?? 0}% · Wind ${Math.round(c.wind_speed_10m)} mph${tag}`;
+        } else {
+          q("e").textContent = EMO(d.weather_code[0]); q("t").textContent = Math.round(d.temperature_2m_max[0]) + "°";
+          q("s").textContent = WMO[d.weather_code[0]] || "Mixed";
+          q("x").textContent = `Low ${Math.round(d.temperature_2m_min[0])}° · Rain ${d.precipitation_probability_max[0]}% · Wind ${Math.round(d.wind_speed_10m_max[0])} mph${tag}`;
+        }
+        q("h").innerHTML = four.map((k, n) => { const pr = h.precipitation_probability[k]; return `<div class="hr"><small>${n === 0 ? (onDay ? "Now" : "Call") : h.time[k].slice(11, 13)}</small><i>${c && n === 0 ? EMO(c.weather_code, !!c.is_day) : EMO(h.weather_code[k], h.is_day ? !!h.is_day[k] : true)}</i><b>${Math.round(c && n === 0 ? c.temperature_2m : h.temperature_2m[k])}°</b><span>${pr >= 10 ? pr + "%" : ""}</span></div>`; }).join("");
+      };
+
+      /* tides: high and low waters from Open-Meteo's sea model (empty inland, so the card hides) */
+      const tides = j => {
+        if (!mine()) return;
+        const el = q("tide"), v = j.minutely_15?.sea_level_height_msl || [], t = j.minutely_15?.time || [], ex = [];
+        for (let k = 1; k < v.length - 1; k++) {
+          const a = v[k - 1], b = v[k], c = v[k + 1]; if (a == null || b == null || c == null) continue;
+          const hi = b >= a && b > c, lo = b <= a && b < c; if (!hi && !lo) continue;
+          const den = a - 2 * b + c;
+          ex.push({hi, m: wallMin(t[k]) + (den ? (a - c) / (2 * den) : 0) * 15, h: b});
+        }
+        if (!ex.length) { el.innerHTML = ""; return; }
+        const ref = onDay ? nowParts().min : toMin(S.call), next = ref == null ? null : ex.find(e => e.m > ref);
+        const state = next ? `${onDay ? "Now" : "At call"}: ${next.hi ? "rising" : "falling"}` : "";
+        const hs = ex.map(e => e.h), range = Math.max(...hs) - Math.min(...hs);
+        el.innerHTML = `<div class="tdh"><b>🌊 Tides</b><small>${esc(state)}</small></div><div class="tdl">${ex.slice(0, 4).map(e => `<div class="td${next === e ? " nx" : ""}"><small>${e.hi ? "High" : "Low"}</small><strong>${mm(e.m)}</strong></div>`).join("")}</div>`
+          + `<small class="tdn">Approximate, from a sea model${range >= .1 ? `, about ${range.toFixed(1)} m between high and low` : ""}. Check a tide table before working on rocks or sandbars.</small>`;
+      };
+
+      use(furl, show, () => fallback(W.fallback || "Forecast unavailable", "Couldn't load the live forecast. Check your signal."));
+      use(`https://marine-api.open-meteo.com/v1/marine?${base}&minutely_15=sea_level_height_msl`, tides);
     };
-    let saved = null; try { saved = JSON.parse(localStorage.getItem(wk) || "null"); } catch {}
-    if (saved?.j) show(saved.j, "saved " + clock(saved.at));
-    if (saved && Date.now() - saved.at < 10 * 60e3) return;   // fresh enough, skip the network
-    /* one request per forecast, even when the page re-renders while it is in flight */
-    const req = wxLoads.get(url) || wxLoads.set(url, (async () => {
-      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 10000);
-      try {
-        const r = await fetch(url, {signal: ctl.signal}); if (!r.ok) throw new Error(r.status);
-        const j = await r.json(); try { localStorage.setItem(wk, JSON.stringify({j, at: Date.now()})); } catch {}
-        return j;
-      } finally { clearTimeout(timer); wxLoads.delete(url); }
-    })()).get(url);
-    req.then(j => show(j, "live"), () => { if (!saved?.j) fallback(W.fallback || "Forecast unavailable", "Couldn't load the live forecast. Check your signal."); });
+    render.paint = paint;
+    paint();
   }
   return {render, esc, intl, digits};
 })();
