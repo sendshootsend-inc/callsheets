@@ -114,7 +114,7 @@ button.row:disabled{cursor:default}
 /* weather, like a widget */
 .wx{background:var(--card);border-radius:var(--r);padding:16px 12px 12px;display:grid;gap:14px}
 .wxtop{display:flex;align-items:center;gap:14px;padding:0 4px}
-.wxt{font-family:var(--brand);font-size:3.25rem;font-weight:700;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.wxt{flex:none;font-family:var(--brand);font-size:3.25rem;font-weight:700;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .wxd b{display:block;font-size:1.0625rem;font-weight:600}.wxd small{color:var(--mut);font-size:.875rem}
 .hours{display:flex;gap:2px;overflow-x:auto;scroll-snap-type:x proximity;margin:0 -12px;padding:2px 12px;scrollbar-width:none;border-top:.5px solid var(--line);border-bottom:.5px solid var(--line);padding-top:12px;padding-bottom:12px;-webkit-mask:linear-gradient(90deg,transparent,#000 16px,#000 calc(100% - 16px),transparent)}
 .hours::-webkit-scrollbar{display:none}
